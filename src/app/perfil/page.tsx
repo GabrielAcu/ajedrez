@@ -66,10 +66,17 @@ export default function ProfilePage() {
         .then((data) => {
           if (!data?.games) return;
           const cloud = data.games as SavedGameRecord[];
+          const seenKeys = new Set(
+            cloud.map((g) => `${g.source}:${g.opponentName}:${g.pgn.trim()}`)
+          );
           const ids = new Set(cloud.map((g) => g.id));
           const merged = [
             ...cloud,
-            ...localGames.filter((l) => !ids.has(l.id)),
+            ...localGames.filter(
+              (l) =>
+                !ids.has(l.id) &&
+                !seenKeys.has(`${l.source}:${l.opponentName}:${l.pgn.trim()}`)
+            ),
           ].sort(
             (a, b) =>
               new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()

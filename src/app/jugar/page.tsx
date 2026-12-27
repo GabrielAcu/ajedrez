@@ -62,6 +62,7 @@ export default function PlayPracticePage() {
   const [savedGameId, setSavedGameId] = useState<string | null>(null);
   const [savingGame, setSavingGame] = useState(false);
   const [showInlineReview, setShowInlineReview] = useState(false);
+  const hasSavedRef = useRef(false);
 
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("principiante");
@@ -148,6 +149,8 @@ export default function PlayPracticePage() {
       resultReason: string
     ): Promise<string | null> => {
       if (sans.length === 0) return null;
+      if (hasSavedRef.current) return savedGameId;
+      hasSavedRef.current = true;
       const pgnBuilder = new Chess();
       for (const s of sans) pgnBuilder.move(s);
       const pgn = pgnBuilder.pgn();
@@ -202,12 +205,12 @@ export default function PlayPracticePage() {
       setSavedGameId(finalId);
       return finalId;
     },
-    [botLevel, playMode, profile]
+    [botLevel, playMode, profile, savedGameId]
   );
 
-  // Auto-save whenever a Bot or 2-player game finishes (including if the Bot checkmates!)
+  // Auto-save ONCE whenever a Bot or 2-player game finishes
   useEffect(() => {
-    if (!isGameOver || savedGameId || historySans.length === 0) return;
+    if (!isGameOver || hasSavedRef.current || historySans.length === 0) return;
     const g = new Chess(fen);
     let result: "win" | "loss" | "draw" = "draw";
     let reason = "draw";
@@ -216,7 +219,7 @@ export default function PlayPracticePage() {
       result = g.turn() === "b" ? "win" : "loss";
     }
     persistCurrentGame(historySans, result, reason);
-  }, [isGameOver, savedGameId, historySans, fen, persistCurrentGame]);
+  }, [isGameOver, historySans, fen, persistCurrentGame]);
 
   const recordMistake = useCallback((fb: CoachFeedback) => {
     if (fb.category === "none") return;
@@ -264,7 +267,6 @@ export default function PlayPracticePage() {
       }
 
       if (sim.isCheckmate()) {
-        const updatedSans = [...historySans, move.san];
         const playerWon = playMode === "bot" && move.color === "w";
         const prog = loadLocalProgress();
         prog.gamesPlayed += 1;
@@ -272,13 +274,10 @@ export default function PlayPracticePage() {
         const updated = addXpAndTouchStreak(prog, playerWon ? 40 : 15);
         saveLocalProgress(updated);
         addCloudXp(playerWon ? 40 : 15);
-        persistCurrentGame(updatedSans, playerWon ? "win" : "loss", "checkmate");
         return;
       }
 
       if (sim.isDraw()) {
-        const updatedSans = [...historySans, move.san];
-        persistCurrentGame(updatedSans, "draw", "draw");
         return;
       }
 
@@ -345,6 +344,7 @@ export default function PlayPracticePage() {
     setBlundersAvoided(0);
     setMoveCounts(EMPTY_COUNTS);
     setSavedGameId(null);
+    hasSavedRef.current = false;
     setShowInlineReview(false);
   };
 
