@@ -157,7 +157,7 @@ export default function OnlineLobbyPage() {
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-extrabold text-white">Online en Familia</h1>
-          <p className="text-xs text-slate-400">
+          <p className="text-sm text-slate-300">
             Conectado como {profile.avatar_emoji} {profile.display_name} (@{profile.username})
           </p>
         </div>
@@ -327,11 +327,11 @@ export default function OnlineLobbyPage() {
 
       {/* Active Games */}
       <section className="space-y-2.5">
-        <h2 className="text-sm font-extrabold text-slate-200">
+        <h2 className="text-base font-extrabold text-slate-100">
           Partidas Activas ({activeGames.length})
         </h2>
         {activeGames.length === 0 ? (
-          <p className="text-xs text-slate-500 bg-slate-900/60 border border-slate-800 rounded-2xl p-4 text-center">
+          <p className="text-sm text-slate-400 bg-slate-900/60 border border-slate-800 rounded-2xl p-4 text-center">
             No tenés partidas activas. ¡Tocá &quot;Nueva partida&quot; para desafiar a alguien!
           </p>
         ) : (
@@ -354,11 +354,11 @@ export default function OnlineLobbyPage() {
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="text-2xl">{opponent?.avatar_emoji || "♟️"}</span>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-white truncate">
+                      <p className="text-base font-bold text-white truncate">
                         vs {opponent?.display_name || "Familiar"}
                       </p>
-                      <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                        <Clock className="w-3 h-3" />
+                      <p className="text-sm text-slate-300 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
                         {g.mode === "turnos"
                           ? "Por turnos"
                           : `En vivo (${g.time_control_minutes} min)`}
@@ -367,7 +367,7 @@ export default function OnlineLobbyPage() {
                     </div>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold shrink-0 ${
                       isMyTurn
                         ? "bg-emerald-500 text-slate-950"
                         : "bg-slate-800 text-slate-400"
@@ -384,30 +384,30 @@ export default function OnlineLobbyPage() {
 
       {/* Family Leaderboard */}
       <section className="space-y-2.5">
-        <h2 className="text-sm font-extrabold text-slate-200 flex items-center gap-1.5">
-          <Trophy className="w-4 h-4 text-amber-400" /> Tabla Familiar
+        <h2 className="text-base font-extrabold text-slate-100 flex items-center gap-1.5">
+          <Trophy className="w-5 h-5 text-amber-400" /> Tabla Familiar
         </h2>
         <div className="rounded-2xl bg-slate-900 border border-slate-800 divide-y divide-slate-800">
           {players.map((p, idx) => (
-            <div key={p.id} className="p-3.5 flex items-center justify-between">
+            <div key={p.id} className="p-4 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <span className="w-6 text-center text-xs font-extrabold text-slate-400">
+                <span className="w-6 text-center text-sm font-extrabold text-slate-400">
                   #{idx + 1}
                 </span>
-                <span className="text-xl">{p.avatar_emoji}</span>
+                <span className="text-2xl">{p.avatar_emoji}</span>
                 <div>
-                  <p className="text-sm font-bold text-white">
+                  <p className="text-base font-bold text-white">
                     {p.display_name}
                     {p.id === profile.id && (
-                      <span className="ml-1.5 text-[10px] text-emerald-400">(Vos)</span>
+                      <span className="ml-1.5 text-xs text-emerald-400">(Vos)</span>
                     )}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-sm text-slate-400">
                     {p.games_won} ganadas · {p.games_played} jugadas
                   </p>
                 </div>
               </div>
-              <span className="text-xs font-extrabold text-amber-300 bg-amber-500/15 px-2.5 py-1 rounded-xl">
+              <span className="text-sm font-extrabold text-amber-300 bg-amber-500/15 px-3 py-1 rounded-xl">
                 {p.xp} XP
               </span>
             </div>

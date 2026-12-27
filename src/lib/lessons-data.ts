@@ -140,8 +140,8 @@ export const LESSONS: Lesson[] = [
       {
         title: "Salvá tu Dama atacada",
         explanation:
-          "¡Alerta! El Alfil negro de g4 está atacando tu Dama en d1 (aunque ahora esté en f3). ¡No la dejes colgada! Movela a un lugar seguro.",
-        tip: "El Alfil negro en c5 ataca tu Dama en f2... ¡no! Mirá el tablero: el Caballo negro en f6 ataca tu Dama en e4. Retirá la Dama a una casilla segura (como e2 o d3).",
+          "¡Alerta! El Caballo negro en f6 está atacando tu Dama en e4. Si no la movés ahora, te la comen gratis (perdés 9 puntos). Retirala a una casilla segura.",
+        tip: "Mové tu Dama de e4 a una casilla segura como e2 o d3.",
         fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/4Q3/5N2/PPPP1PPP/RNB1KB1R w KQkq - 2 5",
         acceptedMoves: ["e4e2", "e4d3", "e4c4", "e4a4", "e4h4", "e4e3"],
         hintFrom: "e4",

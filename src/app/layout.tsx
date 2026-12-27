@@ -18,8 +18,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  userScalable: true,
   themeColor: "#0f172a",
   viewportFit: "cover",
 };
@@ -31,9 +30,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" className="dark">
-      <body className="min-h-dvh bg-slate-950 text-slate-50 antialiased font-sans selection:bg-emerald-500/30">
+      <body className="min-h-dvh bg-slate-950 text-slate-50 antialiased font-sans text-base selection:bg-emerald-500/30">
         <AuthProvider>
-          <main className="max-w-lg mx-auto min-h-dvh pb-24 px-4 pt-4">
+          <main className="max-w-lg mx-auto min-h-dvh pb-28 px-4 pt-4">
             {children}
           </main>
           <BottomNav />

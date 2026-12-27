@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Chess, PieceSymbol, Square } from "chess.js";
 import { LESSONS, Lesson } from "@/lib/lessons-data";
 import { ChessBoard } from "@/components/ChessBoard";
+import { LearningGuide } from "@/components/LearningGuide";
 import {
   addXpAndTouchStreak,
   DEFAULT_PROGRESS,
@@ -21,6 +22,8 @@ import {
   Trophy,
 } from "lucide-react";
 
+const VALID_LESSON_IDS = new Set(LESSONS.map((l) => l.id));
+
 export default function LearnPage() {
   const { addCloudXp } = useAuth();
   const [progress, setProgress] = useState<LocalProgress>(DEFAULT_PROGRESS);
@@ -34,6 +37,29 @@ export default function LearnPage() {
   useEffect(() => {
     setProgress(loadLocalProgress());
   }, []);
+
+  const completedSet = new Set(
+    progress.completedLessons.filter((id) => VALID_LESSON_IDS.has(id))
+  );
+
+  const markLessonCompleted = (lesson: Lesson) => {
+    const current = loadLocalProgress();
+    const cleaned = Array.from(
+      new Set(current.completedLessons.filter((id) => VALID_LESSON_IDS.has(id)))
+    );
+    if (!cleaned.includes(lesson.id)) {
+      cleaned.push(lesson.id);
+      current.completedLessons = cleaned;
+      const updated = addXpAndTouchStreak(current, lesson.xp);
+      saveLocalProgress(updated);
+      setProgress(updated);
+      addCloudXp(lesson.xp);
+    } else {
+      current.completedLessons = cleaned;
+      saveLocalProgress(current);
+      setProgress({ ...current });
+    }
+  };
 
   const openLesson = (lesson: Lesson) => {
     setActiveLesson(lesson);
@@ -60,16 +86,8 @@ export default function LearnPage() {
       setWrongMsg(null);
       setShowHint(false);
 
-      // If last step of lesson, mark complete & award XP
       if (stepIdx === activeLesson.steps.length - 1) {
-        const current = loadLocalProgress();
-        if (!current.completedLessons.includes(activeLesson.id)) {
-          current.completedLessons.push(activeLesson.id);
-          const updated = addXpAndTouchStreak(current, activeLesson.xp);
-          saveLocalProgress(updated);
-          setProgress(updated);
-          addCloudXp(activeLesson.xp);
-        }
+        markLessonCompleted(activeLesson);
       }
     } else {
       setWrongMsg(
@@ -88,6 +106,8 @@ export default function LearnPage() {
       setWrongMsg(null);
       setShowHint(false);
     } else {
+      // Belt-and-suspenders: ensure lesson is recorded before closing
+      markLessonCompleted(activeLesson);
       setActiveLesson(null);
     }
   };
@@ -97,26 +117,26 @@ export default function LearnPage() {
     const isLast = stepIdx === activeLesson.steps.length - 1;
 
     return (
-      <div className="space-y-3.5">
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <button
             type="button"
             onClick={() => setActiveLesson(null)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl"
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-200 bg-slate-900 border border-slate-700 px-3.5 py-2 rounded-xl"
           >
             <ArrowLeft className="w-4 h-4" /> Lecciones
           </button>
-          <span className="text-xs font-bold text-emerald-400">
+          <span className="text-sm font-extrabold text-emerald-400">
             Paso {stepIdx + 1} de {activeLesson.steps.length}
           </span>
         </div>
 
         <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
             {activeLesson.badge} · {activeLesson.title}
           </span>
-          <h2 className="text-base font-extrabold text-white">{step.title}</h2>
-          <p className="text-xs text-slate-300 leading-relaxed">{step.explanation}</p>
+          <h2 className="text-xl font-extrabold text-white">{step.title}</h2>
+          <p className="text-base text-slate-200 leading-relaxed">{step.explanation}</p>
         </div>
 
         <ChessBoard
@@ -128,14 +148,14 @@ export default function LearnPage() {
         />
 
         {!stepSolved && (
-          <div className="flex items-center justify-between gap-2 max-w-[440px] mx-auto">
-            <p className="text-xs text-amber-300 font-medium flex-1">
+          <div className="flex items-center justify-between gap-3 max-w-[440px] mx-auto">
+            <p className="text-sm text-amber-300 font-semibold flex-1 leading-snug">
               {wrongMsg ? wrongMsg : `🎯 ${step.tip}`}
             </p>
             <button
               type="button"
               onClick={() => setShowHint(true)}
-              className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-200 text-sm font-extrabold"
             >
               <Lightbulb className="w-4 h-4" /> Pista
             </button>
@@ -143,14 +163,14 @@ export default function LearnPage() {
         )}
 
         {stepSolved && (
-          <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border border-emerald-500 p-4 space-y-3">
-            <div className="flex items-start gap-2.5">
-              <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border-2 border-emerald-500 p-4 space-y-3">
+            <div className="flex items-start gap-3">
+              <Sparkles className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-extrabold text-emerald-200">
+                <p className="text-base font-extrabold text-emerald-200">
                   ¡Excelente jugada!
                 </p>
-                <p className="text-xs text-emerald-100/90 mt-0.5 leading-relaxed">
+                <p className="text-sm text-emerald-50 mt-1 leading-relaxed">
                   {step.successMessage}
                 </p>
               </div>
@@ -158,10 +178,10 @@ export default function LearnPage() {
             <button
               type="button"
               onClick={handleNextStep}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base flex items-center justify-center gap-1.5"
             >
               {isLast ? `Completar lección (+${activeLesson.xp} XP)` : "Siguiente paso"}
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-5 h-5" />
             </button>
           </div>
         )}
@@ -170,66 +190,79 @@ export default function LearnPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <header className="space-y-1">
-        <h1 className="text-2xl font-extrabold text-white">Principios Básicos</h1>
-        <p className="text-xs text-slate-400">
-          7 lecciones cortas e interactivas para dejar de cometer los errores más comunes.
+        <h1 className="text-2xl font-extrabold text-white">Guía y Principios Básicos</h1>
+        <p className="text-sm text-slate-300">
+          Seguí el camino paso a paso para aprender sin perderte y dejar de colgar piezas.
         </p>
       </header>
 
-      {/* Progress Bar */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 flex items-center justify-between gap-3">
+      {/* Full Guided Learning Roadmap */}
+      <LearningGuide progress={progress} />
+
+      {/* Course Progress Bar */}
+      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex items-center justify-between gap-3">
         <div className="flex-1">
-          <div className="flex justify-between text-xs font-bold mb-1.5">
-            <span className="text-slate-300">Progreso del curso</span>
+          <div className="flex justify-between text-sm font-extrabold mb-2">
+            <span className="text-slate-200">Lecciones completadas</span>
             <span className="text-emerald-400">
-              {progress.completedLessons.length}/{LESSONS.length}
+              {completedSet.size}/{LESSONS.length}
             </span>
           </div>
-          <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+          <div className="h-3 rounded-full bg-slate-800 overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
               style={{
-                width: `${(progress.completedLessons.length / LESSONS.length) * 100}%`,
+                width: `${(completedSet.size / LESSONS.length) * 100}%`,
               }}
             />
           </div>
         </div>
-        <Trophy className="w-6 h-6 text-amber-400 shrink-0" />
+        <Trophy className="w-7 h-7 text-amber-400 shrink-0" />
       </div>
 
       {/* Lessons List */}
       <div className="space-y-3">
+        <h2 className="text-lg font-extrabold text-white">Las 7 Lecciones Interactivas</h2>
         {LESSONS.map((lesson) => {
-          const done = progress.completedLessons.includes(lesson.id);
+          const done = completedSet.has(lesson.id);
           return (
             <button
               key={lesson.id}
               type="button"
               onClick={() => openLesson(lesson)}
-              className="w-full text-left rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700 p-4 active:scale-[0.98] transition flex items-center gap-3.5"
+              className={`w-full text-left rounded-2xl border p-4 active:scale-[0.98] transition flex items-center gap-3.5 ${
+                done
+                  ? "bg-emerald-950/30 border-emerald-500/40"
+                  : "bg-slate-900 border-slate-800 hover:border-slate-700"
+              }`}
             >
               <div
-                className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${lesson.color} flex items-center justify-center text-white font-extrabold text-lg shrink-0 shadow-md`}
+                className={`w-13 h-13 rounded-2xl bg-gradient-to-br ${lesson.color} flex items-center justify-center text-white font-extrabold text-xl shrink-0 shadow-md`}
               >
-                {done ? <CheckCircle2 className="w-6 h-6" /> : lesson.number}
+                {done ? <CheckCircle2 className="w-7 h-7" /> : lesson.number}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200">
                     {lesson.badge}
                   </span>
-                  <span className="text-[11px] font-bold text-amber-400">
+                  <span className="text-xs font-extrabold text-amber-300">
                     +{lesson.xp} XP
                   </span>
+                  {done && (
+                    <span className="text-xs font-extrabold text-emerald-400">
+                      ✓ Lista
+                    </span>
+                  )}
                 </div>
-                <h3 className="font-bold text-sm text-white mt-1 truncate">
+                <h3 className="font-extrabold text-base text-white mt-1">
                   {lesson.title}
                 </h3>
-                <p className="text-[11px] text-slate-400 truncate">{lesson.subtitle}</p>
+                <p className="text-sm text-slate-300 leading-snug">{lesson.subtitle}</p>
               </div>
-              <ChevronRight className="w-5 h-5 text-slate-500 shrink-0" />
+              <ChevronRight className="w-6 h-6 text-slate-400 shrink-0" />
             </button>
           );
         })}

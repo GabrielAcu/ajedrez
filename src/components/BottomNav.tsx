@@ -7,7 +7,7 @@ import { BookOpen, Home, Puzzle, Swords, User } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "Inicio", icon: Home },
-  { href: "/aprender", label: "Aprender", icon: BookOpen },
+  { href: "/aprender", label: "Guía", icon: BookOpen },
   { href: "/puzzles", label: "Puzzles", icon: Puzzle },
   { href: "/online", label: "Online", icon: Swords },
   { href: "/perfil", label: "Perfil", icon: User },
@@ -18,7 +18,7 @@ export function BottomNav() {
 
   return (
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 pb-safe">
-      <div className="max-w-lg mx-auto grid grid-cols-5 h-16">
+      <div className="max-w-lg mx-auto grid grid-cols-5 h-[72px]">
         {NAV_ITEMS.map((item) => {
           const isActive =
             item.href === "/"
@@ -35,8 +35,8 @@ export function BottomNav() {
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <Icon className={`w-5 h-5 ${isActive ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
-              <span className="text-[11px] font-semibold leading-none">{item.label}</span>
+              <Icon className={`w-6 h-6 ${isActive ? "stroke-[2.5]" : "stroke-[1.8]"}`} />
+              <span className="text-xs font-bold leading-none">{item.label}</span>
             </Link>
           );
         })}

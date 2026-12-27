@@ -12,15 +12,22 @@ import {
   saveLocalProgress,
 } from "@/lib/local-progress";
 import { useAuth } from "@/context/AuthContext";
-import { CheckCircle2, ChevronRight, Lightbulb, RotateCcw, Sparkles } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Lightbulb,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 
 export default function PuzzlesPage() {
   const { addCloudXp } = useAuth();
   const [progress, setProgress] = useState<LocalProgress>(DEFAULT_PROGRESS);
-  const [filter, setFilter] = useState<"todos" | PuzzleDifficulty>("todos");
+  const [filter, setFilter] = useState<PuzzleDifficulty>("facil");
   const [activeIdx, setActiveIdx] = useState(0);
 
-  const filtered = PUZZLES.filter((p) => filter === "todos" || p.difficulty === filter);
+  const filtered = PUZZLES.filter((p) => p.difficulty === filter);
   const puzzle: ChessPuzzle = filtered[activeIdx] || filtered[0];
 
   const [fen, setFen] = useState(puzzle.fen);
@@ -38,6 +45,10 @@ export default function PuzzlesPage() {
     setWrongMsg(null);
     setShowHint(false);
   }, [puzzle.id, puzzle.fen]);
+
+  const solvedSet = new Set(progress.solvedPuzzles);
+  const countSolved = (diff: PuzzleDifficulty) =>
+    PUZZLES.filter((p) => p.difficulty === diff && solvedSet.has(p.id)).length;
 
   const handleMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
     if (solved) return;
@@ -71,27 +82,30 @@ export default function PuzzlesPage() {
     setActiveIdx((i) => (i + 1) % filtered.length);
   };
 
-  const alreadyDone = progress.solvedPuzzles.includes(puzzle.id);
+  const handlePrev = () => {
+    setActiveIdx((i) => (i - 1 + filtered.length) % filtered.length);
+  };
+
+  const alreadyDone = solvedSet.has(puzzle.id);
 
   return (
-    <div className="space-y-3.5">
-      <header className="flex items-center justify-between">
+    <div className="space-y-4">
+      <header className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-white">Puzzles Tácticos</h1>
-          <p className="text-xs text-slate-400">
-            Resueltos: {progress.solvedPuzzles.length}/{PUZZLES.length}
+          <p className="text-sm text-slate-300">
+            Resueltos: {PUZZLES.filter((p) => solvedSet.has(p.id)).length}/{PUZZLES.length} (12 por nivel)
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
+        <span className="px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-sm font-extrabold shrink-0">
           +{puzzle.xp} XP
         </span>
       </header>
 
-      {/* Difficulty filter */}
-      <div className="grid grid-cols-4 gap-1.5">
+      {/* Difficulty tabs with per-level progress */}
+      <div className="grid grid-cols-3 gap-2">
         {(
           [
-            { id: "todos", label: "Todos" },
             { id: "facil", label: "🟢 Fácil" },
             { id: "medio", label: "🟡 Medio" },
             { id: "dificil", label: "🔴 Difícil" },
@@ -104,35 +118,39 @@ export default function PuzzlesPage() {
               setFilter(f.id);
               setActiveIdx(0);
             }}
-            className={`py-1.5 rounded-xl text-[11px] font-bold border transition ${
+            className={`py-2.5 px-2 rounded-xl text-sm font-extrabold border transition flex flex-col items-center gap-0.5 ${
               filter === f.id
-                ? "bg-emerald-600 text-white border-emerald-500"
-                : "bg-slate-900 text-slate-400 border-slate-800"
+                ? "bg-emerald-600 text-white border-emerald-400"
+                : "bg-slate-900 text-slate-300 border-slate-800"
             }`}
           >
-            {f.label}
+            <span>{f.label}</span>
+            <span className="text-xs opacity-90">{countSolved(f.id)}/12</span>
           </button>
         ))}
       </div>
 
       {/* Puzzle Header Card */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 flex items-center justify-between gap-2">
-        <div>
+      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-800 text-sky-300">
+            {puzzle.theme}
+          </span>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">
-              {puzzle.theme}
-            </span>
             {alreadyDone && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Resuelto
+              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" /> Resuelto
               </span>
             )}
+            <span className="text-xs font-bold text-slate-400">
+              {activeIdx + 1} / {filtered.length}
+            </span>
           </div>
-          <h2 className="text-sm font-extrabold text-white mt-1">
-            #{activeIdx + 1} · {puzzle.title}
-          </h2>
-          <p className="text-xs text-slate-300 mt-0.5">{puzzle.prompt}</p>
         </div>
+        <h2 className="text-lg font-extrabold text-white">
+          #{activeIdx + 1} · {puzzle.title}
+        </h2>
+        <p className="text-base text-slate-200 leading-snug">{puzzle.prompt}</p>
       </div>
 
       {/* Board */}
@@ -146,36 +164,43 @@ export default function PuzzlesPage() {
 
       {/* Feedback / Controls */}
       {!solved ? (
-        <div className="max-w-[440px] mx-auto space-y-2">
+        <div className="max-w-[440px] mx-auto space-y-2.5">
           {wrongMsg && (
-            <p className="text-xs font-semibold text-rose-300 bg-rose-950/70 border border-rose-500/40 rounded-xl px-3 py-2">
+            <p className="text-sm font-bold text-rose-200 bg-rose-950/80 border border-rose-500/50 rounded-xl px-3.5 py-2.5">
               {wrongMsg}
             </p>
           )}
-          <div className="flex gap-2">
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={handlePrev}
+              className="flex items-center justify-center gap-1 py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-sm font-bold"
+            >
+              <ChevronLeft className="w-4 h-4" /> Ant.
+            </button>
             <button
               type="button"
               onClick={() => setShowHint(true)}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold"
+              className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-200 text-sm font-extrabold"
             >
-              <Lightbulb className="w-4 h-4" /> Ver pista
+              <Lightbulb className="w-4 h-4" /> Pista
             </button>
             <button
               type="button"
               onClick={handleNext}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-xs font-bold"
+              className="flex items-center justify-center gap-1 py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-sm font-bold"
             >
-              Saltar <ChevronRight className="w-4 h-4" />
+              Sig. <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
       ) : (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border border-emerald-500 p-4 space-y-3">
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+        <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border-2 border-emerald-500 p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <Sparkles className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-extrabold text-emerald-200">¡Correcto! 🎉</p>
-              <p className="text-xs text-emerald-100/90 mt-0.5 leading-relaxed">
+              <p className="text-base font-extrabold text-emerald-200">¡Correcto! 🎉</p>
+              <p className="text-sm text-emerald-50 mt-1 leading-relaxed">
                 {puzzle.explanation}
               </p>
             </div>
@@ -187,16 +212,16 @@ export default function PuzzlesPage() {
                 setFen(puzzle.fen);
                 setSolved(false);
               }}
-              className="py-2.5 px-3 rounded-xl bg-slate-900 text-slate-300 text-xs font-bold flex items-center gap-1"
+              className="py-3 px-4 rounded-xl bg-slate-900 text-slate-200 text-sm font-bold flex items-center gap-1.5"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Repetir
+              <RotateCcw className="w-4 h-4" /> Repetir
             </button>
             <button
               type="button"
               onClick={handleNext}
-              className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              className="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base flex items-center justify-center gap-1.5"
             >
-              Siguiente puzzle <ChevronRight className="w-4 h-4" />
+              Siguiente <ChevronRight className="w-5 h-5" />
             </button>
           </div>
         </div>

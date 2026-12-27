@@ -17,6 +17,7 @@ import { useAuth } from "@/context/AuthContext";
 import { DEFAULT_PROGRESS, loadLocalProgress, LocalProgress } from "@/lib/local-progress";
 import { LESSONS } from "@/lib/lessons-data";
 import { PUZZLES } from "@/lib/puzzles-data";
+import { LearningGuide } from "@/components/LearningGuide";
 
 const GOLDEN_RULES = [
   {
@@ -59,58 +60,73 @@ export default function HomePage() {
   const displayName = profile?.display_name ?? "Familia";
   const avatar = profile?.avatar_emoji ?? "♟️";
 
+  const validLessonIds = new Set(LESSONS.map((l) => l.id));
+  const completedLessonsCount = Array.from(
+    new Set(progress.completedLessons.filter((id) => validLessonIds.has(id)))
+  ).length;
+
+  const validPuzzleIds = new Set(PUZZLES.map((p) => p.id));
+  const solvedPuzzlesCount = Array.from(
+    new Set(progress.solvedPuzzles.filter((id) => validPuzzleIds.has(id)))
+  ).length;
+
   return (
     <div className="space-y-5">
       {/* Header */}
-      <header className="flex items-center justify-between pt-1">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-2xl shadow-lg shadow-emerald-950/50">
+      <header className="flex items-center justify-between pt-1 gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-3xl shadow-lg shrink-0">
             {avatar}
           </div>
-          <div>
-            <p className="text-xs text-slate-400 font-medium">¡Hola, {displayName}!</p>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">
+          <div className="min-w-0">
+            <p className="text-sm text-slate-300 font-semibold truncate">
+              ¡Hola, {displayName}!
+            </p>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white truncate">
               Ajedrez en Familia
             </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
-            <Flame className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-sm font-extrabold">
+            <Flame className="w-4 h-4 fill-amber-400 text-amber-400" />
             {progress.streak}d
           </div>
-          <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
-            <Trophy className="w-3.5 h-3.5" />
-            {totalXp} XP
+          <div className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm font-extrabold">
+            <Trophy className="w-4 h-4" />
+            {totalXp}
           </div>
         </div>
       </header>
 
+      {/* Guided Learning Next Step */}
+      <LearningGuide progress={progress} compact />
+
       {/* Main CTA: Practice vs Bot with Anti-Blunder Coach */}
       <Link
         href="/jugar"
-        className="block rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-900 p-5 shadow-xl shadow-emerald-950/50 border border-emerald-400/30 active:scale-[0.98] transition"
+        className="block rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-900 p-5 shadow-xl border border-emerald-400/30 active:scale-[0.98] transition"
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-emerald-100 text-[11px] font-bold">
-              <ShieldCheck className="w-3.5 h-3.5" />
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-emerald-100 text-xs font-extrabold">
+              <ShieldCheck className="w-4 h-4" />
               Coach Anti-Errores en vivo
             </span>
-            <h2 className="text-xl font-extrabold text-white">
+            <h2 className="text-2xl font-extrabold text-white">
               Practicar con el Coach
             </h2>
-            <p className="text-xs text-emerald-100/90 leading-relaxed">
-              Jugá contra el Bot (3 niveles) o de a 2 en el mismo celu. El Coach te frena antes de colgar una pieza.
+            <p className="text-sm text-emerald-50/90 leading-relaxed">
+              Jugá contra el Bot (3 niveles) o de a 2 en este celu. Clasifica tus jugadas de Pésimo a Brillante.
             </p>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
-            <Bot className="w-7 h-7 text-white" />
+          <div className="w-13 h-13 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+            <Bot className="w-8 h-8 text-white" />
           </div>
         </div>
-        <div className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-white bg-slate-950/30 px-3.5 py-2 rounded-xl">
-          Jugar ahora <ChevronRight className="w-4 h-4" />
+        <div className="mt-4 inline-flex items-center gap-1.5 text-sm font-extrabold text-white bg-slate-950/35 px-4 py-2.5 rounded-xl">
+          Jugar ahora <ChevronRight className="w-5 h-5" />
         </div>
       </Link>
 
@@ -120,12 +136,12 @@ export default function HomePage() {
           href="/online"
           className="rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex flex-col justify-between gap-3 hover:border-sky-500/50"
         >
-          <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
-            <Swords className="w-5 h-5" />
+          <div className="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+            <Swords className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="font-bold text-sm text-white">Online (Los 3)</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <h3 className="font-extrabold text-base text-white">Online (Los 3)</h3>
+            <p className="text-sm text-slate-400 mt-1 leading-snug">
               En vivo o por turnos desde cada celu
             </p>
           </div>
@@ -136,17 +152,17 @@ export default function HomePage() {
           className="rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex flex-col justify-between gap-3 hover:border-violet-500/50"
         >
           <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-400 flex items-center justify-center">
-              <BookOpen className="w-5 h-5" />
+            <div className="w-11 h-11 rounded-xl bg-violet-500/15 text-violet-400 flex items-center justify-center">
+              <BookOpen className="w-6 h-6" />
             </div>
-            <span className="text-[11px] font-bold text-violet-300 bg-violet-500/15 px-2 py-0.5 rounded-full">
-              {progress.completedLessons.length}/{LESSONS.length}
+            <span className="text-sm font-extrabold text-violet-300 bg-violet-500/15 px-2.5 py-0.5 rounded-full">
+              {completedLessonsCount}/{LESSONS.length}
             </span>
           </div>
           <div>
-            <h3 className="font-bold text-sm text-white">Principios Básicos</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              7 lecciones interactivas paso a paso
+            <h3 className="font-extrabold text-base text-white">Guía y Lecciones</h3>
+            <p className="text-sm text-slate-400 mt-1 leading-snug">
+              Camino paso a paso y 7 lecciones
             </p>
           </div>
         </Link>
@@ -155,18 +171,20 @@ export default function HomePage() {
           href="/puzzles"
           className="col-span-2 rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3 hover:border-amber-500/50"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-              <Puzzle className="w-6 h-6" />
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+              <Puzzle className="w-7 h-7" />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-white">Puzzles Tácticos</h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Entrená el ojo: mates en 1, horquillas y piezas gratis ({progress.solvedPuzzles.length}/{PUZZLES.length})
+              <h3 className="font-extrabold text-base text-white">
+                36 Puzzles Tácticos ({solvedPuzzlesCount}/{PUZZLES.length})
+              </h3>
+              <p className="text-sm text-slate-400 mt-0.5 leading-snug">
+                12 Fáciles, 12 Medios y 12 Difíciles con pistas
               </p>
             </div>
           </div>
-          <ChevronRight className="w-5 h-5 text-slate-500 shrink-0" />
+          <ChevronRight className="w-6 h-6 text-slate-400 shrink-0" />
         </Link>
       </div>
 
@@ -177,32 +195,32 @@ export default function HomePage() {
           onClick={() => setShowRules((v) => !v)}
           className="w-full p-4 flex items-center justify-between text-left"
         >
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-amber-400" />
+          <div className="flex items-center gap-3">
+            <Sparkles className="w-6 h-6 text-amber-400 shrink-0" />
             <div>
-              <h3 className="font-bold text-sm text-white">
+              <h3 className="font-extrabold text-base text-white">
                 Los 5 Principios de Oro
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-sm text-slate-400">
                 Repaso rápido antes de cada partida
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold text-emerald-400">
+          <span className="text-sm font-extrabold text-emerald-400 shrink-0">
             {showRules ? "Ocultar" : "Ver"}
           </span>
         </button>
 
         {showRules && (
-          <div className="px-4 pb-4 space-y-2.5 border-t border-slate-800/80 pt-3">
+          <div className="px-4 pb-4 space-y-3 border-t border-slate-800/80 pt-3.5">
             {GOLDEN_RULES.map((rule) => (
-              <div key={rule.num} className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+              <div key={rule.num} className="flex items-start gap-3">
+                <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 text-sm font-extrabold flex items-center justify-center shrink-0 mt-0.5">
                   {rule.num}
                 </span>
                 <div>
-                  <p className="text-xs font-bold text-white">{rule.title}</p>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">{rule.desc}</p>
+                  <p className="text-sm font-extrabold text-white">{rule.title}</p>
+                  <p className="text-sm text-slate-300 leading-relaxed">{rule.desc}</p>
                 </div>
               </div>
             ))}

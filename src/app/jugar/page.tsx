@@ -8,6 +8,7 @@ import {
   analyzeMove,
   BotLevel,
   CoachFeedback,
+  CoachSeverity,
   getBestBotMove,
 } from "@/lib/chess-coach";
 import {
@@ -30,6 +31,15 @@ import Link from "next/link";
 
 type PlayMode = "bot" | "local2p";
 
+const EMPTY_COUNTS: Record<CoachSeverity, number> = {
+  brilliant: 0,
+  excellent: 0,
+  good: 0,
+  inaccuracy: 0,
+  mistake: 0,
+  blunder: 0,
+};
+
 export default function PlayPracticePage() {
   const { addCloudXp } = useAuth();
 
@@ -44,7 +54,6 @@ export default function PlayPracticePage() {
   const [feedback, setFeedback] = useState<CoachFeedback | null>(null);
   const [botThinking, setBotThinking] = useState(false);
 
-  // Blunder shield pending state
   const [pendingBlunder, setPendingBlunder] = useState<{
     from: Square;
     to: Square;
@@ -53,7 +62,7 @@ export default function PlayPracticePage() {
   } | null>(null);
 
   const [blundersAvoided, setBlundersAvoided] = useState(0);
-  const [blundersMade, setBlundersMade] = useState(0);
+  const [moveCounts, setMoveCounts] = useState<Record<CoachSeverity, number>>(EMPTY_COUNTS);
   const botTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const game = new Chess(fen);
@@ -70,26 +79,23 @@ export default function PlayPracticePage() {
     return turn === "w" ? "Turno de Blancas" : "Turno de Negras";
   })();
 
-  const triggerBotMove = useCallback(
-    (currentFen: string, level: BotLevel) => {
-      const checkGame = new Chess(currentFen);
-      if (checkGame.isGameOver()) return;
-      setBotThinking(true);
-      botTimeoutRef.current = setTimeout(() => {
-        const best = getBestBotMove(currentFen, level);
-        if (best) {
-          const next = new Chess(currentFen);
-          next.move(best);
-          const nextFen = next.fen();
-          setFen(nextFen);
-          setHistoryFens((prev) => [...prev, nextFen]);
-          setLastMove({ from: best.from, to: best.to });
-        }
-        setBotThinking(false);
-      }, 450);
-    },
-    []
-  );
+  const triggerBotMove = useCallback((currentFen: string, level: BotLevel) => {
+    const checkGame = new Chess(currentFen);
+    if (checkGame.isGameOver()) return;
+    setBotThinking(true);
+    botTimeoutRef.current = setTimeout(() => {
+      const best = getBestBotMove(currentFen, level);
+      if (best) {
+        const next = new Chess(currentFen);
+        next.move(best);
+        const nextFen = next.fen();
+        setFen(nextFen);
+        setHistoryFens((prev) => [...prev, nextFen]);
+        setLastMove({ from: best.from, to: best.to });
+      }
+      setBotThinking(false);
+    }, 450);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -123,13 +129,18 @@ export default function PlayPracticePage() {
 
       if (coachEnabled && precomputedFeedback) {
         setFeedback(precomputedFeedback);
-        if (precomputedFeedback.severity === "blunder") {
-          setBlundersMade((c) => c + 1);
+        setMoveCounts((prev) => ({
+          ...prev,
+          [precomputedFeedback.severity]: prev[precomputedFeedback.severity] + 1,
+        }));
+        if (
+          precomputedFeedback.severity === "blunder" ||
+          precomputedFeedback.severity === "mistake"
+        ) {
           recordMistake(precomputedFeedback);
         }
       }
 
-      // Check game end rewards
       if (sim.isCheckmate()) {
         const playerWon = playMode === "bot" && move.color === "w";
         const prog = loadLocalProgress();
@@ -157,7 +168,6 @@ export default function PlayPracticePage() {
 
     const fb = analyzeMove(fen, move, sim.fen());
 
-    // Blunder shield! Stop the player before committing a big mistake
     if (coachEnabled && fb.severity === "blunder") {
       setPendingBlunder({ from, to, promotion, feedback: fb });
       return;
@@ -172,7 +182,6 @@ export default function PlayPracticePage() {
     setPendingBlunder(null);
 
     if (historyFens.length <= 1) return;
-    // In bot mode, undo 2 plies (bot + player) so it's player's turn again
     const stepsBack = playMode === "bot" && historyFens.length >= 3 && turn === "w" ? 2 : 1;
     const nextHistory = historyFens.slice(0, historyFens.length - stepsBack);
     setHistoryFens(nextHistory);
@@ -191,16 +200,16 @@ export default function PlayPracticePage() {
     setLastMove(null);
     setFeedback(null);
     setBlundersAvoided(0);
-    setBlundersMade(0);
+    setMoveCounts(EMPTY_COUNTS);
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {/* Top Bar */}
       <div className="flex items-center justify-between">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 hover:text-white py-1.5 px-2.5 rounded-xl bg-slate-900 border border-slate-800"
+          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-200 hover:text-white py-2 px-3 rounded-xl bg-slate-900 border border-slate-800"
         >
           <ArrowLeft className="w-4 h-4" /> Inicio
         </Link>
@@ -211,9 +220,9 @@ export default function PlayPracticePage() {
             setCoachEnabled((v) => !v);
             setPendingBlunder(null);
           }}
-          className={`inline-flex items-center gap-1.5 text-xs font-bold py-1.5 px-3 rounded-xl border transition ${
+          className={`inline-flex items-center gap-1.5 text-sm font-extrabold py-2 px-3.5 rounded-xl border transition ${
             coachEnabled
-              ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300"
+              ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300"
               : "bg-slate-900 border-slate-700 text-slate-400"
           }`}
         >
@@ -229,7 +238,7 @@ export default function PlayPracticePage() {
         </button>
       </div>
 
-      {/* Mode & Bot Level Selector */}
+      {/* Mode Selector */}
       <div className="flex gap-2">
         <button
           type="button"
@@ -237,10 +246,10 @@ export default function PlayPracticePage() {
             setPlayMode("bot");
             handleReset();
           }}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border transition ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-extrabold border transition ${
             playMode === "bot"
               ? "bg-emerald-600 text-white border-emerald-500"
-              : "bg-slate-900 text-slate-400 border-slate-800"
+              : "bg-slate-900 text-slate-300 border-slate-800"
           }`}
         >
           <Bot className="w-4 h-4" /> Contra Bot
@@ -251,10 +260,10 @@ export default function PlayPracticePage() {
             setPlayMode("local2p");
             handleReset();
           }}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border transition ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-extrabold border transition ${
             playMode === "local2p"
               ? "bg-sky-600 text-white border-sky-500"
-              : "bg-slate-900 text-slate-400 border-slate-800"
+              : "bg-slate-900 text-slate-300 border-slate-800"
           }`}
         >
           <Users className="w-4 h-4" /> 2 en este celu
@@ -262,12 +271,12 @@ export default function PlayPracticePage() {
       </div>
 
       {playMode === "bot" && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-2">
           {(
             [
-              { id: "principiante", label: "🌱 Principiante" },
-              { id: "intermedio", label: "⚡ Intermedio" },
-              { id: "desafio", label: "🔥 Desafío" },
+              { id: "principiante", label: "🌱 Fácil" },
+              { id: "intermedio", label: "⚡ Medio" },
+              { id: "desafio", label: "🔥 Difícil" },
             ] as { id: BotLevel; label: string }[]
           ).map((lvl) => (
             <button
@@ -277,10 +286,10 @@ export default function PlayPracticePage() {
                 setBotLevel(lvl.id);
                 handleReset();
               }}
-              className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition ${
+              className={`py-2 px-2 rounded-xl text-sm font-bold border transition ${
                 botLevel === lvl.id
-                  ? "bg-slate-800 text-emerald-300 border-emerald-500/60"
-                  : "bg-slate-900/60 text-slate-400 border-slate-800"
+                  ? "bg-slate-800 text-emerald-300 border-emerald-500/70"
+                  : "bg-slate-900/60 text-slate-300 border-slate-800"
               }`}
             >
               {lvl.label}
@@ -290,11 +299,11 @@ export default function PlayPracticePage() {
       )}
 
       {/* Status Bar */}
-      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900 border border-slate-800">
-        <span className="text-xs font-bold text-white">{statusText}</span>
+      <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800">
+        <span className="text-sm font-extrabold text-white">{statusText}</span>
         {coachEnabled && (
-          <span className="text-[11px] font-semibold text-emerald-400">
-            🛡️ Errores evitados: {blundersAvoided}
+          <span className="text-xs font-extrabold text-emerald-400">
+            🛡️ Evitados: {blundersAvoided}
           </span>
         )}
       </div>
@@ -342,37 +351,74 @@ export default function PlayPracticePage() {
           type="button"
           onClick={handleUndo}
           disabled={historyFens.length <= 1}
-          className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-200 disabled:opacity-40 active:scale-95 transition"
+          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 disabled:opacity-40 active:scale-95 transition"
         >
-          <RotateCcw className="w-4 h-4" /> Deshacer
+          <RotateCcw className="w-4 h-4" /> Atrás
         </button>
         <button
           type="button"
           onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-          className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-200 active:scale-95 transition"
+          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 active:scale-95 transition"
         >
           <FlipVertical2 className="w-4 h-4" /> Girar
         </button>
         <button
           type="button"
           onClick={handleReset}
-          className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-200 active:scale-95 transition"
+          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 active:scale-95 transition"
         >
-          <RefreshCw className="w-4 h-4" /> Reiniciar
+          <RefreshCw className="w-4 h-4" /> Nueva
         </button>
       </div>
 
+      {/* Live 6-tier Move Classification Summary */}
+      {coachEnabled && (
+        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border border-slate-800 p-3.5">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+            Resumen de tus jugadas
+          </p>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-cyan-950/60 border border-cyan-500/40 p-2">
+              <p className="text-base font-black text-cyan-300">{moveCounts.brilliant}</p>
+              <p className="text-xs font-bold text-cyan-200">!! Brillante</p>
+            </div>
+            <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 p-2">
+              <p className="text-base font-black text-emerald-300">{moveCounts.excellent}</p>
+              <p className="text-xs font-bold text-emerald-200">! Excelente</p>
+            </div>
+            <div className="rounded-xl bg-teal-950/60 border border-teal-500/40 p-2">
+              <p className="text-base font-black text-teal-300">{moveCounts.good}</p>
+              <p className="text-xs font-bold text-teal-200">✓ Bueno</p>
+            </div>
+            <div className="rounded-xl bg-amber-950/60 border border-amber-500/40 p-2">
+              <p className="text-base font-black text-amber-300">{moveCounts.inaccuracy}</p>
+              <p className="text-xs font-bold text-amber-200">?! Impreciso</p>
+            </div>
+            <div className="rounded-xl bg-orange-950/60 border border-orange-500/40 p-2">
+              <p className="text-base font-black text-orange-300">{moveCounts.mistake}</p>
+              <p className="text-xs font-bold text-orange-200">? Malo</p>
+            </div>
+            <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 p-2">
+              <p className="text-base font-black text-rose-300">{moveCounts.blunder}</p>
+              <p className="text-xs font-bold text-rose-200">?? Pésimo</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Post-game quick summary */}
       {isGameOver && (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border border-emerald-500/50 p-4 text-center space-y-2">
-          <p className="text-base font-extrabold text-white">{statusText}</p>
-          <p className="text-xs text-slate-300">
-            Errores evitados gracias al Coach: <strong className="text-emerald-400">{blundersAvoided}</strong> · Errores cometidos: <strong className="text-rose-400">{blundersMade}</strong>
+        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border-2 border-emerald-500/60 p-4 text-center space-y-2.5">
+          <p className="text-lg font-extrabold text-white">{statusText}</p>
+          <p className="text-sm text-slate-200">
+            Errores evitados con el Coach:{" "}
+            <strong className="text-emerald-400">{blundersAvoided}</strong> · Pésimos:{" "}
+            <strong className="text-rose-400">{moveCounts.blunder}</strong>
           </p>
           <button
             type="button"
             onClick={handleReset}
-            className="mt-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs"
+            className="mt-1 px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base"
           >
             Jugar otra partida
           </button>

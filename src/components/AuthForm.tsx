@@ -45,7 +45,7 @@ export function AuthForm() {
             setMode("login");
             setError(null);
           }}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition ${
             mode === "login"
               ? "bg-emerald-600 text-white"
               : "text-slate-400 hover:text-slate-200"
@@ -59,7 +59,7 @@ export function AuthForm() {
             setMode("register");
             setError(null);
           }}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition ${
             mode === "register"
               ? "bg-emerald-600 text-white"
               : "text-slate-400 hover:text-slate-200"
@@ -71,7 +71,7 @@ export function AuthForm() {
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">
+          <label className="block text-sm font-bold text-slate-200 mb-1">
             Usuario (sin espacios)
           </label>
           <input
@@ -82,14 +82,14 @@ export function AuthForm() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Ej: papa, santi, mateo"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+            className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-base text-white focus:outline-none focus:border-emerald-500"
           />
         </div>
 
         {mode === "register" && (
           <>
             <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">
+              <label className="block text-sm font-bold text-slate-200 mb-1">
                 Nombre visible
               </label>
               <input
@@ -98,7 +98,7 @@ export function AuthForm() {
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Ej: Papá, Santi, Mateo..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-base text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -127,7 +127,7 @@ export function AuthForm() {
         )}
 
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Contraseña</label>
+          <label className="block text-sm font-bold text-slate-200 mb-1">Contraseña</label>
           <input
             type="password"
             required
@@ -135,7 +135,7 @@ export function AuthForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Mínimo 4 caracteres"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+            className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-base text-white focus:outline-none focus:border-emerald-500"
           />
         </div>
 
@@ -148,7 +148,7 @@ export function AuthForm() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm transition"
+          className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-base transition"
         >
           {busy
             ? "Procesando..."

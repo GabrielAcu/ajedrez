@@ -18,7 +18,22 @@ export const PIECE_NAMES_ES: Record<PieceSymbol, string> = {
   k: "Rey",
 };
 
-export type CoachSeverity = "brilliant" | "good" | "tip" | "warning" | "blunder";
+/**
+ * 6 realistic chess move classifications (Chess.com style):
+ * - brilliant (!!): Rare! Only true tactical sacrifices that force mate or win decisive material.
+ * - excellent (!): Checkmate, winning clean material (+3+), castling safely, or saving from mate.
+ * - good (✓): Solid development, center control, safe capture, or sound move.
+ * - inaccuracy (?!): Minor opening principle slip (early Queen, passive move).
+ * - mistake (?): Losing a pawn cleanly (-1/-2) or slightly unfavorable trade.
+ * - blunder (??): Hanging a piece (3+), missing Mate in 1, or allowing Mate in 1.
+ */
+export type CoachSeverity =
+  | "brilliant"
+  | "excellent"
+  | "good"
+  | "inaccuracy"
+  | "mistake"
+  | "blunder";
 
 export type MistakeCategory =
   | "hanging_piece"
@@ -30,6 +45,8 @@ export type MistakeCategory =
 
 export interface CoachFeedback {
   severity: CoachSeverity;
+  badge: string;
+  label: string;
   title: string;
   message: string;
   category: MistakeCategory;
@@ -40,13 +57,8 @@ export interface CoachFeedback {
 const CENTER_SQUARES: Square[] = ["e4", "d4", "e5", "d5"];
 const EXTENDED_CENTER: Square[] = ["c4", "c5", "f3", "c3", "f6", "c6"];
 
-/**
- * Computes static exchange / immediate capture threat for opponent on a given position.
- * Returns the worst material loss the side who just moved might suffer on the very next ply.
- */
 function findWorstImmediateThreat(
-  chessAfter: Chess,
-  moverColor: Color
+  chessAfter: Chess
 ): { loss: number; targetSquare: Square; targetPiece: PieceSymbol; attackerSan: string } | null {
   const oppMoves = chessAfter.moves({ verbose: true });
   let worst: { loss: number; targetSquare: Square; targetPiece: PieceSymbol; attackerSan: string } | null = null;
@@ -56,21 +68,17 @@ function findWorstImmediateThreat(
     const capturedVal = PIECE_VALUES[m.captured];
     const attackerVal = PIECE_VALUES[m.piece];
 
-    // Check if the destination square is defended by moverColor after opponent captures
     const sim = new Chess(chessAfter.fen());
     sim.move(m);
     const recaptures = sim.moves({ verbose: true }).filter((r) => r.to === m.to);
 
     let netLoss = 0;
     if (recaptures.length === 0) {
-      // Completely undefended piece!
       netLoss = capturedVal;
     } else {
-      // Defended, so opponent loses their attacker if we recapture
       netLoss = capturedVal - attackerVal;
     }
 
-    // Special case: if opponent delivers checkmate with this move
     if (sim.isCheckmate()) {
       netLoss = 100;
     }
@@ -88,9 +96,6 @@ function findWorstImmediateThreat(
   return worst;
 }
 
-/**
- * Checks if the player had a mate-in-1 available before their move.
- */
 function findMateInOne(fen: string): Move | null {
   const game = new Chess(fen);
   const moves = game.moves({ verbose: true });
@@ -105,7 +110,65 @@ function findMateInOne(fen: string): Move | null {
 }
 
 /**
- * Analyzes a player's move and returns kid-friendly, actionable feedback in Spanish.
+ * Checks if a move is a TRUE brilliant sacrifice:
+ * The moved piece (value >= 3) can be captured by the opponent with net material loss on that ply,
+ * YET if opponent captures it, the mover immediately has Checkmate in 1 or wins back strictly more material (e.g. +3 or more).
+ */
+function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
+  const movedVal = PIECE_VALUES[move.piece];
+  if (movedVal < 3) return false; // Sacrificing a pawn isn't auto-brilliant
+
+  const oppCapturesOfMoved = after
+    .moves({ verbose: true })
+    .filter((m) => m.to === move.to && Boolean(m.captured));
+
+  if (oppCapturesOfMoved.length === 0) return false;
+
+  // Check if opponent capturing our piece actually walks into a forced mate-in-1 or huge tactical win
+  let allCapturesPunished = true;
+  let hasGenuineSacrifice = false;
+
+  for (const cap of oppCapturesOfMoved) {
+    const sim = new Chess(after.fen());
+    sim.move(cap);
+
+    // Did opponent win material on the capture itself (meaning we truly offered a sacrifice)?
+    const recaptures = sim.moves({ verbose: true }).filter((r) => r.to === move.to);
+    const attackerVal = PIECE_VALUES[cap.piece];
+    const immediateGainForOpp = recaptures.length === 0 ? movedVal : movedVal - attackerVal;
+
+    if (immediateGainForOpp >= 2) {
+      hasGenuineSacrifice = true;
+    }
+
+    // Now check if after opponent takes, we have Checkmate in 1!
+    const ourMate = findMateInOne(sim.fen());
+    if (ourMate) continue;
+
+    // Or check if we win a much bigger piece (like their Queen) with check!
+    const ourMoves = sim.moves({ verbose: true });
+    let winsHuge = false;
+    for (const reply of ourMoves) {
+      if (reply.captured && PIECE_VALUES[reply.captured] >= movedVal + 2) {
+        const sim2 = new Chess(sim.fen());
+        sim2.move(reply);
+        if (sim2.isCheckmate() || !findWorstImmediateThreat(sim2)) {
+          winsHuge = true;
+          break;
+        }
+      }
+    }
+    if (!winsHuge) {
+      allCapturesPunished = false;
+      break;
+    }
+  }
+
+  return hasGenuineSacrifice && allCapturesPunished;
+}
+
+/**
+ * Analyzes a player's move with strict, educational 6-tier classifications in Spanish.
  */
 export function analyzeMove(
   fenBefore: string,
@@ -113,154 +176,207 @@ export function analyzeMove(
   fenAfter: string
 ): CoachFeedback {
   const after = new Chess(fenAfter);
-  const moverColor = move.color;
   const fullMoveNumber = parseInt(fenBefore.split(" ")[5] || "1", 10);
+  const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
 
-  // 1. Did player deliver checkmate?
+  // 1. Delivered Checkmate -> Excellent (not auto-brilliant unless it was a sac before)
   if (after.isCheckmate()) {
     return {
-      severity: "brilliant",
+      severity: "excellent",
+      badge: "!",
+      label: "Excelente",
       title: "¡JAQUE MATE! 🏆",
-      message: "¡Jugada ganadora! Atrapaste al Rey rival sin escapatoria.",
+      message: "¡Jugada excelente! Atrapaste al Rey rival sin ninguna escapatoria.",
       category: "none",
     };
   }
 
-  // 2. Did player miss a Mate in 1?
+  // 2. Missed Mate in 1 -> Blunder (Pésimo)
   const missedMate = findMateInOne(fenBefore);
   if (missedMate) {
     return {
       severity: "blunder",
+      badge: "??",
+      label: "Pésimo",
       title: "¡Tenías Jaque Mate en 1!",
-      message: `Con ${missedMate.san} ganabas la partida en el acto. Siempre mirá los jaques antes de mover.`,
+      message: `Con ${missedMate.san} ganabas la partida ahora mismo. Siempre revisá todos los jaques antes de mover.`,
       category: "missed_mate",
       betterMoveSan: missedMate.san,
     };
   }
 
-  // 3. Check if opponent now has mate in 1!
+  // 3. Allowed Opponent Mate in 1 -> Blunder (Pésimo)
   const oppMate = findMateInOne(fenAfter);
   if (oppMate) {
     return {
       severity: "blunder",
-      title: "¡Alerta de Jaque Mate!",
-      message: `¡Cuidado! Después de esa jugada el rival te puede dar Jaque Mate con ${oppMate.san}. Protegé tu Rey.`,
+      badge: "??",
+      label: "Pésimo",
+      title: "¡Peligro de Jaque Mate!",
+      message: `Después de esa jugada el rival te puede dar Jaque Mate con ${oppMate.san}. Protegé tu Rey.`,
       category: "hanging_piece",
       dangerSquare: oppMate.to,
     };
   }
 
-  // 4. Evaluate immediate tactical loss (hanging piece or bad trade)
-  const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
-  const worstThreat = findWorstImmediateThreat(after, moverColor);
+  // 4. Check for TRUE Brilliant Sacrifice (!!) BEFORE marking it as a blunder!
+  if (isTrueBrilliantSacrifice(move, after)) {
+    return {
+      severity: "brilliant",
+      badge: "!!",
+      label: "Brillante",
+      title: "¡SACRIFICIO BRILLANTE! 💎",
+      message: `¡Increíble táctica! Ofreciste tu ${PIECE_NAMES_ES[move.piece]} porque si el rival la come, queda atrapado en una red ganadora.`,
+      category: "none",
+    };
+  }
 
+  // 5. Evaluate immediate material threats (Blunder vs Mistake)
+  const worstThreat = findWorstImmediateThreat(after);
   if (worstThreat) {
     const netSwing = worstThreat.loss - capturedVal;
 
-    // Did they move a piece into a hanging square / bad trade?
-    if (worstThreat.targetSquare === move.to && netSwing >= 2) {
+    // Moved a valuable piece into a losing square -> Blunder (??)
+    if (worstThreat.targetSquare === move.to && netSwing >= 3) {
       const pieceName = PIECE_NAMES_ES[move.piece];
       return {
         severity: "blunder",
-        title: `¡Ojo! Colgaste tu ${pieceName}`,
-        message: `Si movés tu ${pieceName} a ${move.to}, el rival puede capturarla (${worstThreat.attackerSan}) y perderías material. Revisá qué casillas controla el rival.`,
+        badge: "??",
+        label: "Pésimo",
+        title: `¡Error grave! Colgaste tu ${pieceName}`,
+        message: `Si dejás tu ${pieceName} en ${move.to}, el rival la come (${worstThreat.attackerSan}) y perdés mucho material.`,
         category: move.captured ? "bad_trade" : "hanging_piece",
         dangerSquare: move.to,
       };
     }
 
-    // Did they leave ANOTHER piece hanging?
+    // Left ANOTHER valuable piece hanging -> Blunder (??)
     if (worstThreat.targetSquare !== move.to && worstThreat.loss >= 3 && capturedVal < worstThreat.loss) {
       const pieceName = PIECE_NAMES_ES[worstThreat.targetPiece];
       return {
         severity: "blunder",
-        title: `¡Cuidado con tu ${pieceName} en ${worstThreat.targetSquare}!`,
-        message: `Dejaste tu ${pieceName} sin defensa adecuada. El rival te la puede comer con ${worstThreat.attackerSan}.`,
+        badge: "??",
+        label: "Pésimo",
+        title: `¡Dejaste tu ${pieceName} en ${worstThreat.targetSquare} colgada!`,
+        message: `El rival te puede comer esa pieza gratis con ${worstThreat.attackerSan}. Defendela o movela.`,
         category: "hanging_piece",
         dangerSquare: worstThreat.targetSquare,
       };
     }
 
-    // Smaller mistake (e.g. losing a pawn for free)
-    if (netSwing >= 1 && worstThreat.targetSquare === move.to) {
+    // Lost 1-2 points (e.g., hanging a pawn or bad exchange) -> Mistake (?)
+    if (netSwing >= 1) {
+      const pieceName = PIECE_NAMES_ES[worstThreat.targetPiece];
       return {
-        severity: "warning",
-        title: "Pieza desprotegida",
-        message: `Tu ${PIECE_NAMES_ES[move.piece]} en ${move.to} queda atacada. Asegurate de tener otra pieza defendiéndola.`,
-        category: "hanging_piece",
-        dangerSquare: move.to,
+        severity: "mistake",
+        badge: "?",
+        label: "Malo",
+        title: `Error: perdés tu ${pieceName}`,
+        message: `Tu ${pieceName} en ${worstThreat.targetSquare} queda sin defensa suficiente (${worstThreat.attackerSan}).`,
+        category: move.captured ? "bad_trade" : "hanging_piece",
+        dangerSquare: worstThreat.targetSquare,
       };
     }
   }
 
-  // 5. Praise castling!
+  // 6. Castling safely -> Excellent (!)
   if (move.flags.includes("k") || move.flags.includes("q")) {
     return {
-      severity: "brilliant",
-      title: "¡Gran enroque! 🏰",
-      message: "Principio clave cumplido: pusiste tu Rey a salvo y conectaste tus Torres.",
+      severity: "excellent",
+      badge: "!",
+      label: "Excelente",
+      title: "¡Enroque excelente! 🏰",
+      message: "Pusiste tu Rey a salvo detrás de sus peones y activaste la Torre.",
       category: "none",
     };
   }
 
-  // 6. Praise winning material cleanly
+  // 7. Winning clean material (+3 or more) -> Excellent (!)
   if (move.captured && capturedVal >= 3) {
     return {
-      severity: "good",
-      title: `¡Buena captura! (+${capturedVal})`,
-      message: `Atrapaste un ${PIECE_NAMES_ES[move.captured]} rival. ¡Seguí atento a las piezas sin defensa!`,
+      severity: "excellent",
+      badge: "!",
+      label: "Excelente",
+      title: `¡Excelente captura! (+${capturedVal})`,
+      message: `Atrapaste un ${PIECE_NAMES_ES[move.captured]} rival sin perder nada a cambio.`,
       category: "none",
     };
   }
 
-  // 7. Opening principles (first 8 moves)
+  // 8. Opening principles (first 8 moves)
   if (fullMoveNumber <= 8) {
-    // Early Queen warning
     if (move.piece === "q" && fullMoveNumber <= 4 && !move.captured) {
       return {
-        severity: "warning",
+        severity: "inaccuracy",
+        badge: "?!",
+        label: "Imprecisión",
         title: "Dama muy temprano",
-        message: "Principio básico: tratá de sacar primero Caballos y Alfiles antes que la Dama, así el rival no la persigue.",
+        message: "Principio básico: sacá primero Caballos y Alfiles antes que la Dama para que el rival no la persiga.",
         category: "early_queen",
       };
     }
 
-    // Center control with pawns
+    // Edge pawn moves like a3/h3/a6/h6 in the very first 3 moves
+    if (
+      move.piece === "p" &&
+      fullMoveNumber <= 3 &&
+      (move.to.startsWith("a") || move.to.startsWith("h"))
+    ) {
+      return {
+        severity: "inaccuracy",
+        badge: "?!",
+        label: "Imprecisión",
+        title: "Peón lateral en la apertura",
+        message: "En las primeras jugadas conviene pelear por el centro (e4/d4) y desarrollar piezas.",
+        category: "opening_principle",
+      };
+    }
+
     if (move.piece === "p" && CENTER_SQUARES.includes(move.to)) {
       return {
         severity: "good",
-        title: "¡Control del centro! 🎯",
+        badge: "✓",
+        label: "Bueno",
+        title: "¡Buen control del centro! 🎯",
         message: "Ocupar el centro con peones les abre caminos a tus Alfiles y Dama.",
         category: "none",
       };
     }
 
-    // Developing knights and bishops toward the center
-    if ((move.piece === "n" || move.piece === "b") && (EXTENDED_CENTER.includes(move.to) || CENTER_SQUARES.includes(move.to))) {
+    if (
+      (move.piece === "n" || move.piece === "b") &&
+      (EXTENDED_CENTER.includes(move.to) || CENTER_SQUARES.includes(move.to))
+    ) {
       return {
         severity: "good",
+        badge: "✓",
+        label: "Bueno",
         title: "¡Buen desarrollo! 🐴",
-        message: `Sacaste tu ${PIECE_NAMES_ES[move.piece]} hacia el centro. Cuantas más piezas activas tengas, mejor.`,
+        message: `Activaste tu ${PIECE_NAMES_ES[move.piece]} hacia el centro. ¡Seguí sacando tus otras piezas!`,
         category: "none",
       };
     }
   }
 
-  // 8. Check delivered safely
+  // 9. Safe check -> Good
   if (after.isCheck()) {
     return {
       severity: "good",
-      title: "¡Jaque! ⚡",
-      message: "Pusiste presión sobre el Rey rival manteniendo tus piezas seguras.",
+      badge: "✓",
+      label: "Bueno",
+      title: "¡Buen jaque! ⚡",
+      message: "Pusiste presión sobre el Rey rival manteniendo tus piezas protegidas.",
       category: "none",
     };
   }
 
-  // 9. Solid normal move
+  // 10. Normal sound move -> Good
   return {
-    severity: "tip",
-    title: "Jugada sólida",
-    message: "No dejaste piezas colgadas. Preguntate siempre: ¿qué quiere hacer el rival ahora?",
+    severity: "good",
+    badge: "✓",
+    label: "Bueno",
+    title: "Jugada correcta",
+    message: "No dejaste piezas colgadas. Ahora mirá qué amenaza el rival en su turno.",
     category: "none",
   };
 }
@@ -308,7 +424,7 @@ function evaluateBoard(game: Chess): number {
       let bonus = 0;
       if (piece.type === "p") bonus = PAWN_TABLE[idx];
       else if (piece.type === "n") bonus = KNIGHT_TABLE[idx];
-      else if (piece.type === "b" && (r >= 2 && r <= 5 && c >= 2 && c <= 5)) bonus = 15;
+      else if (piece.type === "b" && r >= 2 && r <= 5 && c >= 2 && c <= 5) bonus = 15;
 
       const total = baseVal + bonus;
       score += piece.color === "w" ? total : -total;
@@ -329,8 +445,11 @@ function minimax(
   }
 
   const moves = game.moves({ verbose: true });
-  // Order captures first for faster alpha-beta pruning
-  moves.sort((a, b) => (b.captured ? PIECE_VALUES[b.captured] : 0) - (a.captured ? PIECE_VALUES[a.captured] : 0));
+  moves.sort(
+    (a, b) =>
+      (b.captured ? PIECE_VALUES[b.captured] : 0) -
+      (a.captured ? PIECE_VALUES[a.captured] : 0)
+  );
 
   if (isMaximizing) {
     let maxEval = -Infinity;
@@ -362,7 +481,6 @@ export function getBestBotMove(fen: string, level: BotLevel): Move | null {
   const moves = game.moves({ verbose: true });
   if (moves.length === 0) return null;
 
-  // Beginner: 45% random legal move, 55% 1-ply greedy so kids can win and practice
   if (level === "principiante") {
     if (Math.random() < 0.45) {
       return moves[Math.floor(Math.random() * moves.length)];
@@ -374,8 +492,6 @@ export function getBestBotMove(fen: string, level: BotLevel): Move | null {
 
   let bestMove = moves[0];
   let bestVal = isMaximizing ? -Infinity : Infinity;
-
-  // Shuffle slightly so the bot doesn't play the exact same game every time
   const shuffled = [...moves].sort(() => Math.random() - 0.5);
 
   for (const move of shuffled) {
