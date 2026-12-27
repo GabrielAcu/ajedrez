@@ -130,9 +130,9 @@ export const LESSONS: Lesson[] = [
         title: "Comé la pieza gratis",
         explanation:
           "El rival se distrajo y dejó su Caballo en e4 sin ninguna pieza que lo defienda. ¡Mirá siempre qué dejó colgado el rival!",
-        tip: "Capturá el Caballo negro en e4 con tu Dama o tu Caballo.",
+        tip: "Capturá el Caballo negro en e4 con tu Caballo de c3.",
         fen: "r1bqkb1r/pppp1ppp/2n5/4p3/4n3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 0 5",
-        acceptedMoves: ["c3e4", "f3e5"],
+        acceptedMoves: ["c3e4"],
         hintFrom: "c3",
         hintTo: "e4",
         successMessage: "¡Atento! Ganaste un Caballo gratis (+3 puntos). Siempre buscá piezas rivales sin defensa.",

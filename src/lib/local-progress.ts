@@ -36,19 +36,34 @@ export const DEFAULT_PROGRESS: LocalProgress = {
   },
 };
 
+function cloneDefaultProgress(): LocalProgress {
+  return {
+    ...DEFAULT_PROGRESS,
+    completedLessons: [],
+    solvedPuzzles: [],
+    mistakes: { ...DEFAULT_PROGRESS.mistakes },
+  };
+}
+
 export function loadLocalProgress(): LocalProgress {
-  if (typeof window === "undefined") return DEFAULT_PROGRESS;
+  if (typeof window === "undefined") return cloneDefaultProgress();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PROGRESS;
+    if (!raw) return cloneDefaultProgress();
     const parsed = JSON.parse(raw);
     return {
-      ...DEFAULT_PROGRESS,
+      ...cloneDefaultProgress(),
       ...parsed,
+      completedLessons: Array.isArray(parsed.completedLessons)
+        ? [...parsed.completedLessons]
+        : [],
+      solvedPuzzles: Array.isArray(parsed.solvedPuzzles)
+        ? [...parsed.solvedPuzzles]
+        : [],
       mistakes: { ...DEFAULT_PROGRESS.mistakes, ...(parsed.mistakes || {}) },
     };
   } catch {
-    return DEFAULT_PROGRESS;
+    return cloneDefaultProgress();
   }
 }
 

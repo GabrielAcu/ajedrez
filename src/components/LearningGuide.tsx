@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { LocalProgress } from "@/lib/local-progress";
 import { PUZZLES } from "@/lib/puzzles-data";
+import { useAuth } from "@/context/AuthContext";
 import { CheckCircle2, ChevronRight, Compass, Circle } from "lucide-react";
 
 interface RoadmapStep {
@@ -28,6 +29,7 @@ export function LearningGuide({
   progress: LocalProgress;
   compact?: boolean;
 }) {
+  const { profile } = useAuth();
   const doneLessons = new Set(progress.completedLessons);
   const donePuzzles = new Set(progress.solvedPuzzles);
 
@@ -130,7 +132,7 @@ export function LearningGuide({
           title: "Desafiar a la familia en Modo Online",
           desc: "Probá lo aprendido jugando partidas en vivo o por turnos.",
           href: "/online",
-          done: progress.gamesWon >= 3,
+          done: (profile?.games_played ?? 0) >= 1 || progress.gamesWon >= 3,
         },
       ],
     },

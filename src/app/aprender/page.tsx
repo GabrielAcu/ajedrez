@@ -38,7 +38,7 @@ export default function LearnPage() {
 
   useEffect(() => {
     setProgress(loadLocalProgress());
-  }, []);
+  }, [activeLesson]);
 
   const completedSet = new Set(
     progress.completedLessons.filter((id) => VALID_LESSON_IDS.has(id))
@@ -144,6 +144,7 @@ export default function LearnPage() {
         </div>
 
         <ChessBoard
+          key={`${activeLesson.id}-${stepIdx}`}
           fen={fen}
           interactive={!stepSolved}
           allowedColor="w"
