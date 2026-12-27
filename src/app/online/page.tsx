@@ -445,7 +445,15 @@ export default function OnlineLobbyPage() {
                       : "text-rose-400"
                   }`}
                 >
-                  {isDraw ? "Empate" : iWon ? "Ganaste 🏆" : "Perdiste"}
+                  {isDraw
+                    ? "Empate 🤝"
+                    : iWon
+                    ? g.result_reason === "resign"
+                      ? "Ganaste (se rindió 🏳️)"
+                      : "Ganaste 🏆"
+                    : g.result_reason === "resign"
+                    ? "Te rendiste 🏳️"
+                    : "Perdiste"}
                 </span>
               </Link>
             );
