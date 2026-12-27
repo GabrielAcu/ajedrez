@@ -4,21 +4,21 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { OnlineGame, Profile, supabase } from "@/lib/supabase";
+import { OnlineGame, Profile } from "@/lib/types";
 import { AuthForm } from "@/components/AuthForm";
 import {
   Clock,
+  Database,
   Plus,
   RefreshCw,
   ShieldCheck,
   Swords,
   Trophy,
-  Wrench,
 } from "lucide-react";
 
 export default function OnlineLobbyPage() {
   const router = useRouter();
-  const { user, profile, loading, isConfigured } = useAuth();
+  const { profile, loading, isConfigured } = useAuth();
 
   const [players, setPlayers] = useState<Profile[]>([]);
   const [games, setGames] = useState<OnlineGame[]>([]);
@@ -34,84 +34,70 @@ export default function OnlineLobbyPage() {
   const [creating, setCreating] = useState(false);
 
   const loadLobby = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!profile) return;
     setFetching(true);
-
-    const [{ data: profilesData }, { data: gamesData }] = await Promise.all([
-      supabase.from("profiles").select("*").order("xp", { ascending: false }),
-      supabase
-        .from("games")
-        .select("*")
-        .or(`white_id.eq.${user.id},black_id.eq.${user.id}`)
-        .order("updated_at", { ascending: false }),
-    ]);
-
-    if (profilesData) {
-      const list = profilesData as Profile[];
+    try {
+      const res = await fetch("/api/lobby", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = (data.players || []) as Profile[];
       setPlayers(list);
-      const others = list.filter((p) => p.id !== user.id);
+      setGames((data.games || []) as OnlineGame[]);
+
+      const others = list.filter((p) => p.id !== profile.id);
       if (others.length > 0 && !opponentId) {
         setOpponentId(others[0].id);
       }
+    } finally {
+      setFetching(false);
     }
-    if (gamesData) setGames(gamesData as OnlineGame[]);
-    setFetching(false);
-  }, [user, opponentId]);
+  }, [profile, opponentId]);
 
   useEffect(() => {
     loadLobby();
   }, [loadLobby]);
 
-  // Realtime subscription so new invites / turns pop up automatically
+  // Auto-refresh lobby every 6s so new challenges and turns appear automatically
   useEffect(() => {
-    if (!supabase || !user) return;
-    const channel = supabase
-      .channel("lobby-games")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "games" },
-        () => {
-          loadLobby();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(channel);
-    };
-  }, [user, loadLobby]);
+    if (!profile) return;
+    const id = setInterval(() => {
+      loadLobby();
+    }, 6000);
+    return () => clearInterval(id);
+  }, [profile, loadLobby]);
 
   const handleCreateGame = async () => {
-    if (!supabase || !user || !opponentId) return;
+    if (!profile || !opponentId) return;
     setCreating(true);
-
-    const chosenColor =
-      myColor === "random" ? (Math.random() < 0.5 ? "w" : "b") : myColor;
-    const white_id = chosenColor === "w" ? user.id : opponentId;
-    const black_id = chosenColor === "w" ? opponentId : user.id;
-    const tc = mode === "turnos" ? 0 : timeMinutes;
-    const initialMs = tc * 60 * 1000;
-
-    const { data, error } = await supabase
-      .from("games")
-      .insert({
-        white_id,
-        black_id,
-        mode,
-        time_control_minutes: tc,
-        white_time_ms: initialMs,
-        black_time_ms: initialMs,
-        coach_enabled: coachEnabled,
-      })
-      .select()
-      .single();
-
-    setCreating(false);
-    if (!error && data) {
-      setShowNew(false);
-      router.push(`/online/${data.id}`);
+    try {
+      const res = await fetch("/api/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opponentId,
+          mode,
+          timeControlMinutes: timeMinutes,
+          coachEnabled,
+          myColor,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setShowNew(false);
+        router.push(`/online/${data.game.id}`);
+      }
+    } finally {
+      setCreating(false);
     }
   };
+
+  if (loading) {
+    return (
+      <div className="py-16 text-center text-sm text-slate-400">
+        Cargando tu cuenta familiar...
+      </div>
+    );
+  }
 
   if (!isConfigured) {
     return (
@@ -123,18 +109,18 @@ export default function OnlineLobbyPage() {
           </p>
         </header>
 
-        <div className="rounded-3xl bg-slate-900 border border-amber-500/40 p-5 space-y-3">
-          <div className="flex items-center gap-2.5 text-amber-300">
-            <Wrench className="w-5 h-5" />
-            <h2 className="font-extrabold text-sm">Falta conectar Supabase (3 minutos)</h2>
+        <div className="rounded-3xl bg-slate-900 border border-emerald-500/40 p-5 space-y-3">
+          <div className="flex items-center gap-2.5 text-emerald-300">
+            <Database className="w-5 h-5" />
+            <h2 className="font-extrabold text-sm">Falta conectar Neon Postgres (1 minuto)</h2>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Para que los 3 puedan crear sus cuentas y jugar online desde cada celular, solo falta conectar un proyecto gratuito de Supabase:
+            Para activar las 3 cuentas familiares y las partidas online, solo tenés que conectar tu base de datos <strong>Neon</strong>:
           </p>
           <ol className="text-xs text-slate-300 space-y-1.5 list-decimal list-inside">
-            <li>Creá un proyecto gratis en <strong>supabase.com</strong>.</li>
-            <li>En <strong>SQL Editor</strong>, pegá y ejecutá el archivo <code className="text-emerald-300">supabase/schema.sql</code>.</li>
-            <li>Copiá <code className="text-emerald-300">NEXT_PUBLIC_SUPABASE_URL</code> y <code className="text-emerald-300">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> en Vercel (o en <code className="text-emerald-300">.env.local</code>).</li>
+            <li>En Vercel, abrí tu proyecto → <strong>Storage → Neon Postgres</strong> (o creá una gratis en <strong>neon.tech</strong>).</li>
+            <li>Copiá la variable <code className="text-emerald-300">DATABASE_URL</code> en Vercel (o en <code className="text-emerald-300">.env.local</code> si probás local).</li>
+            <li>¡Listo! Las tablas <code className="text-emerald-300">users</code> y <code className="text-emerald-300">games</code> se crean solas automáticamente.</li>
           </ol>
           <Link
             href="/jugar"
@@ -147,21 +133,13 @@ export default function OnlineLobbyPage() {
     );
   }
 
-  if (loading) {
-    return (
-      <div className="py-16 text-center text-sm text-slate-400">
-        Cargando tu cuenta familiar...
-      </div>
-    );
-  }
-
-  if (!user) {
+  if (!profile) {
     return (
       <div className="space-y-4">
         <header>
           <h1 className="text-2xl font-extrabold text-white">Online en Familia</h1>
           <p className="text-xs text-slate-400">
-            Cada uno de los 3 crea su cuenta y puede desafiar a los demás desde el celu.
+            Cada uno de los 3 crea su usuario (sin mail) y puede desafiar a los demás desde el celu.
           </p>
         </header>
         <AuthForm />
@@ -170,7 +148,7 @@ export default function OnlineLobbyPage() {
   }
 
   const profileMap = new Map(players.map((p) => [p.id, p]));
-  const otherPlayers = players.filter((p) => p.id !== user.id);
+  const otherPlayers = players.filter((p) => p.id !== profile.id);
   const activeGames = games.filter((g) => g.status === "active");
   const finishedGames = games.filter((g) => g.status === "finished").slice(0, 6);
 
@@ -180,7 +158,7 @@ export default function OnlineLobbyPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-white">Online en Familia</h1>
           <p className="text-xs text-slate-400">
-            Conectado como {profile?.avatar_emoji} {profile?.display_name}
+            Conectado como {profile.avatar_emoji} {profile.display_name} (@{profile.username})
           </p>
         </div>
         <button
@@ -219,7 +197,7 @@ export default function OnlineLobbyPage() {
 
           {otherPlayers.length === 0 ? (
             <p className="text-xs text-amber-300">
-              Todavía no hay otros familiares registrados. Pediles que entren a esta web desde su celular y creen su cuenta.
+              Todavía no hay otros familiares registrados. Pediles que entren a esta web desde su celular y creen su usuario.
             </p>
           ) : (
             <>
@@ -358,7 +336,7 @@ export default function OnlineLobbyPage() {
           </p>
         ) : (
           activeGames.map((g) => {
-            const amWhite = g.white_id === user.id;
+            const amWhite = g.white_id === profile.id;
             const opponent = profileMap.get(amWhite ? g.black_id : g.white_id);
             const isMyTurn = (amWhite && g.turn === "w") || (!amWhite && g.turn === "b");
 
@@ -420,7 +398,7 @@ export default function OnlineLobbyPage() {
                 <div>
                   <p className="text-sm font-bold text-white">
                     {p.display_name}
-                    {p.id === user.id && (
+                    {p.id === profile.id && (
                       <span className="ml-1.5 text-[10px] text-emerald-400">(Vos)</span>
                     )}
                   </p>
@@ -444,9 +422,9 @@ export default function OnlineLobbyPage() {
             Últimas terminadas
           </h2>
           {finishedGames.map((g) => {
-            const amWhite = g.white_id === user.id;
+            const amWhite = g.white_id === profile.id;
             const opponent = profileMap.get(amWhite ? g.black_id : g.white_id);
-            const iWon = g.winner_id === user.id;
+            const iWon = g.winner_id === profile.id;
             const isDraw = !g.winner_id;
 
             return (

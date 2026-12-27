@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Chess, Color, PieceSymbol, Square } from "chess.js";
 import { useAuth } from "@/context/AuthContext";
-import { OnlineGame, Profile, supabase } from "@/lib/supabase";
+import { OnlineGame, Profile } from "@/lib/types";
 import { ChessBoard } from "@/components/ChessBoard";
 import { CoachBanner } from "@/components/CoachBanner";
 import { analyzeMove, CoachFeedback } from "@/lib/chess-coach";
@@ -21,12 +21,15 @@ function formatClock(ms: number) {
 export default function OnlineGameRoomPage() {
   const params = useParams<{ id: string }>();
   const gameId = params?.id;
-  const { user, addCloudXp } = useAuth();
+  const { profile, refreshProfile } = useAuth();
 
   const [gameRow, setGameRow] = useState<OnlineGame | null>(null);
   const [whiteProfile, setWhiteProfile] = useState<Profile | null>(null);
   const [blackProfile, setBlackProfile] = useState<Profile | null>(null);
   const [orientation, setOrientation] = useState<Color>("w");
+  const [orientationInitialized, setOrientationInitialized] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
   const [feedback, setFeedback] = useState<CoachFeedback | null>(null);
   const [pendingBlunder, setPendingBlunder] = useState<{
     from: Square;
@@ -39,65 +42,43 @@ export default function OnlineGameRoomPage() {
   const [blackClock, setBlackClock] = useState(0);
 
   const fetchGame = useCallback(async () => {
-    if (!supabase || !gameId) return;
-    const { data } = await supabase
-      .from("games")
-      .select("*")
-      .eq("id", gameId)
-      .single();
+    if (!gameId) return;
+    try {
+      const res = await fetch(`/api/games/${gameId}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const g = data.game as OnlineGame;
+      setGameRow((prev) => {
+        if (!prev || prev.fen !== g.fen || prev.status !== g.status) {
+          setWhiteClock(g.white_time_ms);
+          setBlackClock(g.black_time_ms);
+        }
+        return g;
+      });
+      setWhiteProfile(data.whiteProfile || null);
+      setBlackProfile(data.blackProfile || null);
 
-    if (!data) return;
-    const g = data as OnlineGame;
-    setGameRow(g);
-    setWhiteClock(g.white_time_ms);
-    setBlackClock(g.black_time_ms);
-
-    if (user) {
-      setOrientation(g.black_id === user.id ? "b" : "w");
+      if (profile && !orientationInitialized) {
+        setOrientation(g.black_id === profile.id ? "b" : "w");
+        setOrientationInitialized(true);
+      }
+    } catch {
+      // ignore transient network errors
     }
-
-    const { data: profs } = await supabase
-      .from("profiles")
-      .select("*")
-      .in("id", [g.white_id, g.black_id]);
-
-    if (profs) {
-      const list = profs as Profile[];
-      setWhiteProfile(list.find((p) => p.id === g.white_id) || null);
-      setBlackProfile(list.find((p) => p.id === g.black_id) || null);
-    }
-  }, [gameId, user]);
+  }, [gameId, profile, orientationInitialized]);
 
   useEffect(() => {
     fetchGame();
   }, [fetchGame]);
 
-  // Realtime listener for opponent moves
+  // Poll every 2.5s while game is active so opponent's move arrives smoothly
   useEffect(() => {
-    if (!supabase || !gameId) return;
-    const channel = supabase
-      .channel(`game-${gameId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "games",
-          filter: `id=eq.${gameId}`,
-        },
-        (payload) => {
-          const updated = payload.new as OnlineGame;
-          setGameRow(updated);
-          setWhiteClock(updated.white_time_ms);
-          setBlackClock(updated.black_time_ms);
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(channel);
-    };
-  }, [gameId]);
+    if (!gameRow || gameRow.status !== "active") return;
+    const id = setInterval(() => {
+      fetchGame();
+    }, 2500);
+    return () => clearInterval(id);
+  }, [gameRow, fetchGame]);
 
   // Live countdown ticker when real-time clock is active
   useEffect(() => {
@@ -120,7 +101,7 @@ export default function OnlineGameRoomPage() {
     return () => clearInterval(interval);
   }, [gameRow]);
 
-  if (!gameRow || !user) {
+  if (!gameRow || !profile) {
     return (
       <div className="py-16 text-center text-sm text-slate-400">
         Cargando partida online...
@@ -129,9 +110,9 @@ export default function OnlineGameRoomPage() {
   }
 
   const myColor: Color | null =
-    gameRow.white_id === user.id
+    gameRow.white_id === profile.id
       ? "w"
-      : gameRow.black_id === user.id
+      : gameRow.black_id === profile.id
       ? "b"
       : null;
 
@@ -143,54 +124,37 @@ export default function OnlineGameRoomPage() {
     promotion: PieceSymbol | undefined,
     fb: CoachFeedback | null
   ) => {
-    if (!supabase || !myColor) return;
-    const sim = new Chess(gameRow.fen);
-    const mv = sim.move({ from, to, promotion: promotion || "q" });
-    if (!mv) return;
-
+    if (!myColor || submitting) return;
+    setSubmitting(true);
     setPendingBlunder(null);
     if (gameRow.coach_enabled && fb) setFeedback(fb);
 
-    let status: "active" | "finished" = "active";
-    let winner_id: string | null = null;
-    let result_reason: string | null = null;
-
-    if (sim.isCheckmate()) {
-      status = "finished";
-      winner_id = myColor === "w" ? gameRow.white_id : gameRow.black_id;
-      result_reason = "checkmate";
-      addCloudXp(50);
-    } else if (sim.isDraw()) {
-      status = "finished";
-      result_reason = "draw";
-      addCloudXp(20);
+    try {
+      const res = await fetch(`/api/games/${gameRow.id}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from,
+          to,
+          promotion: promotion || "q",
+          whiteTimeMs: whiteClock,
+          blackTimeMs: blackClock,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setGameRow(data.game as OnlineGame);
+        if (data.game.status === "finished") {
+          refreshProfile();
+        }
+      }
+    } finally {
+      setSubmitting(false);
     }
-
-    const nextFen = sim.fen();
-    const { data } = await supabase
-      .from("games")
-      .update({
-        fen: nextFen,
-        pgn: sim.pgn(),
-        last_move_from: mv.from,
-        last_move_to: mv.to,
-        turn: sim.turn(),
-        white_time_ms: whiteClock,
-        black_time_ms: blackClock,
-        status,
-        winner_id,
-        result_reason,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", gameRow.id)
-      .select()
-      .single();
-
-    if (data) setGameRow(data as OnlineGame);
   };
 
   const handleMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
-    if (!isMyTurn || pendingBlunder) return;
+    if (!isMyTurn || pendingBlunder || submitting) return;
     const sim = new Chess(gameRow.fen);
     const mv = sim.move({ from, to, promotion: promotion || "q" });
     if (!mv) return;
@@ -205,20 +169,20 @@ export default function OnlineGameRoomPage() {
   };
 
   const handleResign = async () => {
-    if (!supabase || !myColor || gameRow.status !== "active") return;
-    const winner_id = myColor === "w" ? gameRow.black_id : gameRow.white_id;
-    const { data } = await supabase
-      .from("games")
-      .update({
-        status: "finished",
-        winner_id,
-        result_reason: "resign",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", gameRow.id)
-      .select()
-      .single();
-    if (data) setGameRow(data as OnlineGame);
+    if (!myColor || gameRow.status !== "active" || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/games/${gameRow.id}/resign`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setGameRow(data.game as OnlineGame);
+        refreshProfile();
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const topProfile = orientation === "w" ? blackProfile : whiteProfile;
@@ -295,7 +259,7 @@ export default function OnlineGameRoomPage() {
       <ChessBoard
         fen={gameRow.fen}
         orientation={orientation}
-        interactive={isMyTurn && !pendingBlunder}
+        interactive={isMyTurn && !pendingBlunder && !submitting}
         allowedColor={myColor || "w"}
         lastMove={
           gameRow.last_move_from && gameRow.last_move_to
@@ -343,7 +307,7 @@ export default function OnlineGameRoomPage() {
           <p className="text-base font-extrabold text-white">
             {!gameRow.winner_id
               ? "🤝 ¡Partida empatada!"
-              : gameRow.winner_id === user.id
+              : gameRow.winner_id === profile.id
               ? "🏆 ¡Ganaste la partida! (+50 XP)"
               : "Buena partida — ¡A por la revancha!"}
           </p>
@@ -365,6 +329,7 @@ export default function OnlineGameRoomPage() {
           </button>
           <button
             type="button"
+            disabled={submitting}
             onClick={handleResign}
             className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs font-bold text-rose-300"
           >

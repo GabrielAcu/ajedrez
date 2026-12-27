@@ -1,17 +1,21 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { User } from "@supabase/supabase-js";
-import { isSupabaseConfigured, Profile, supabase } from "@/lib/supabase";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+} from "react";
+import { Profile } from "@/lib/types";
 
 interface AuthContextValue {
-  user: User | null;
   profile: Profile | null;
   loading: boolean;
   isConfigured: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  signIn: (username: string, password: string) => Promise<{ error: string | null }>;
   signUp: (
-    email: string,
+    username: string,
     password: string,
     displayName: string,
     avatarEmoji: string
@@ -22,116 +26,100 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue>({
-  user: null,
   profile: null,
   loading: true,
-  isConfigured: isSupabaseConfigured,
-  signIn: async () => ({ error: "Supabase no configurado" }),
-  signUp: async () => ({ error: "Supabase no configurado" }),
+  isConfigured: false,
+  signIn: async () => ({ error: "No configurado" }),
+  signUp: async () => ({ error: "No configurado" }),
   signOut: async () => {},
   refreshProfile: async () => {},
   addCloudXp: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [isConfigured, setIsConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = useCallback(async (userId: string) => {
-    if (!supabase) return;
-    const { data } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", userId)
-      .single();
-    if (data) setProfile(data as Profile);
+  const refreshProfile = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setIsConfigured(Boolean(data.configured));
+      setProfile(data.profile || null);
+    } catch {
+      // ignore network error
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      return;
+    refreshProfile();
+  }, [refreshProfile]);
+
+  const signIn = async (username: string, password: string) => {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data.error || "Error al iniciar sesión" };
     }
-
-    supabase.auth.getSession().then(({ data }) => {
-      const u = data.session?.user ?? null;
-      setUser(u);
-      if (u) fetchProfile(u.id);
-      setLoading(false);
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      if (u) {
-        fetchProfile(u.id);
-      } else {
-        setProfile(null);
-      }
-    });
-
-    return () => {
-      sub.subscription.unsubscribe();
-    };
-  }, [fetchProfile]);
-
-  const signIn = async (email: string, password: string) => {
-    if (!supabase) return { error: "Supabase no está configurado todavía." };
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error: error ? error.message : null };
+    setProfile(data.profile);
+    return { error: null };
   };
 
   const signUp = async (
-    email: string,
+    username: string,
     password: string,
     displayName: string,
     avatarEmoji: string
   ) => {
-    if (!supabase) return { error: "Supabase no está configurado todavía." };
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          display_name: displayName,
-          avatar_emoji: avatarEmoji,
-        },
-      },
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, displayName, avatarEmoji }),
     });
-    return { error: error ? error.message : null };
+    const data = await res.json();
+    if (!res.ok) {
+      return { error: data.error || "Error al crear cuenta" };
+    }
+    setProfile(data.profile);
+    return { error: null };
   };
 
   const signOut = async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-    setUser(null);
+    await fetch("/api/auth/logout", { method: "POST" });
     setProfile(null);
   };
 
-  const refreshProfile = async () => {
-    if (user) await fetchProfile(user.id);
-  };
-
   const addCloudXp = async (xpDelta: number) => {
-    if (!supabase || !user || !profile) return;
-    const nextXp = profile.xp + xpDelta;
-    const { data } = await supabase
-      .from("profiles")
-      .update({ xp: nextXp })
-      .eq("id", user.id)
-      .select()
-      .single();
-    if (data) setProfile(data as Profile);
+    if (!profile) return;
+    try {
+      const res = await fetch("/api/profile/xp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xpDelta }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.profile) setProfile(data.profile);
+      }
+    } catch {
+      // ignore
+    }
   };
 
   return (
     <AuthContext.Provider
       value={{
-        user,
         profile,
         loading,
-        isConfigured: isSupabaseConfigured,
+        isConfigured,
         signIn,
         signUp,
         signOut,

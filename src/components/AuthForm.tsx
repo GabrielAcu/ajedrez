@@ -9,22 +9,20 @@ const AVATARS = ["🦁", "🦊", "🐉", "🦄", "👑", "⚽", "🚀", "♟️"
 export function AuthForm() {
   const { signIn, signUp } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [avatar, setAvatar] = useState("🦁");
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setInfo(null);
     setBusy(true);
 
     if (mode === "login") {
-      const res = await signIn(email.trim(), password);
+      const res = await signIn(username.trim(), password);
       if (res.error) setError(res.error);
     } else {
       if (!displayName.trim()) {
@@ -32,12 +30,8 @@ export function AuthForm() {
         setBusy(false);
         return;
       }
-      const res = await signUp(email.trim(), password, displayName.trim(), avatar);
-      if (res.error) {
-        setError(res.error);
-      } else {
-        setInfo("¡Cuenta creada! Si Supabase pide confirmar email, revisá tu correo (o desactivá Confirm Email en Supabase Auth).");
-      }
+      const res = await signUp(username.trim(), password, displayName.trim(), avatar);
+      if (res.error) setError(res.error);
     }
     setBusy(false);
   };
@@ -76,11 +70,27 @@ export function AuthForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3">
+        <div>
+          <label className="block text-xs font-bold text-slate-300 mb-1">
+            Usuario (sin espacios)
+          </label>
+          <input
+            type="text"
+            required
+            autoCapitalize="none"
+            autoCorrect="off"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Ej: papa, santi, mateo"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+
         {mode === "register" && (
           <>
             <div>
               <label className="block text-xs font-bold text-slate-300 mb-1">
-                Tu nombre o apodo
+                Nombre visible
               </label>
               <input
                 type="text"
@@ -117,26 +127,14 @@ export function AuthForm() {
         )}
 
         <div>
-          <label className="block text-xs font-bold text-slate-300 mb-1">Email</label>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="tu@email.com"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
-          />
-        </div>
-
-        <div>
           <label className="block text-xs font-bold text-slate-300 mb-1">Contraseña</label>
           <input
             type="password"
             required
-            minLength={6}
+            minLength={4}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo 6 caracteres"
+            placeholder="Mínimo 4 caracteres"
             className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"
           />
         </div>
@@ -144,11 +142,6 @@ export function AuthForm() {
         {error && (
           <p className="text-xs font-semibold text-rose-300 bg-rose-950/70 border border-rose-500/40 rounded-xl px-3 py-2">
             {error}
-          </p>
-        )}
-        {info && (
-          <p className="text-xs font-semibold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 rounded-xl px-3 py-2">
-            {info}
           </p>
         )}
 

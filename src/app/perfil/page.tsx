@@ -48,7 +48,7 @@ const MISTAKE_LABELS: {
 ];
 
 export default function ProfilePage() {
-  const { user, profile, isConfigured, signOut } = useAuth();
+  const { profile, isConfigured, signOut } = useAuth();
   const [progress, setProgress] = useState<LocalProgress>(DEFAULT_PROGRESS);
 
   useEffect(() => {
@@ -69,11 +69,11 @@ export default function ProfilePage() {
               {profile?.display_name || "Jugador Local"}
             </h1>
             <p className="text-xs text-slate-400">
-              {user ? user.email : "Progreso guardado en este celular"}
+              {profile ? `@${profile.username}` : "Progreso guardado en este celular"}
             </p>
           </div>
         </div>
-        {user && (
+        {profile && (
           <button
             type="button"
             onClick={signOut}
@@ -159,8 +159,8 @@ export default function ProfilePage() {
         </Link>
       </section>
 
-      {/* Account login if Supabase configured & not logged in */}
-      {isConfigured && !user && (
+      {/* Account login if Neon configured & not logged in */}
+      {isConfigured && !profile && (
         <section className="space-y-2">
           <h2 className="text-sm font-extrabold text-white">
             Conectá tu cuenta familiar
