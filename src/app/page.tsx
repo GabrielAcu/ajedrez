@@ -166,7 +166,7 @@ export default function HomePage() {
           <div>
             <h3 className="font-extrabold text-base text-white">Guía y Lecciones</h3>
             <p className="text-sm text-slate-400 mt-1 leading-snug">
-              Camino paso a paso y 7 lecciones
+              Camino paso a paso y 8 lecciones
             </p>
           </div>
         </Link>
@@ -199,6 +199,26 @@ export default function HomePage() {
               Anotá tus jugadas y las del rival
             </p>
           </div>
+        </Link>
+
+        <Link
+          href="/peon-dama"
+          className="col-span-2 rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3 hover:border-amber-500/50"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-amber-500/15 text-2xl flex items-center justify-center shrink-0">
+              👑
+            </div>
+            <div>
+              <h3 className="font-extrabold text-base text-white">
+                Apertura de Peón de Dama (1. d4)
+              </h3>
+              <p className="text-sm text-slate-400 mt-0.5 leading-snug">
+                Gambito de Dama, Sistema Londres y sus celadas
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-6 h-6 text-slate-400 shrink-0" />
         </Link>
 
         <Link

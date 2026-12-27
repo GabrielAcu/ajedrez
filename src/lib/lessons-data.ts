@@ -230,4 +230,28 @@ export const LESSONS: Lesson[] = [
       },
     ],
   },
+  {
+    id: "peon-al-paso",
+    number: 8,
+    title: "Captura al Paso (En Passant)",
+    subtitle: "La regla especial del peón que pocos principiantes conocen",
+    badge: "Regla Especial",
+    xp: 45,
+    color: "from-teal-500 to-emerald-600",
+    keyRule: "Si tu peón está en la fila 5 y un peón rival al lado avanza 2 casillas de golpe, podés comerlo 'al paso' moviendo en diagonal a la casilla que saltó (¡solo en ese turno inmediato!).",
+    steps: [
+      {
+        title: "¿Cuándo se puede comer al paso?",
+        explanation:
+          "Tu peón blanco está en e5 (fila 5). El peón negro de d7 acaba de avanzar 2 casillas hasta d5 para esquivar tu ataque. Por la regla oficial de Peón al Paso, ¡podés comerlo igual yendo a d6 (exd6)!",
+        tip: "Tocá tu peón en e5 y movelo en diagonal a d6 (la casilla vacía que saltó el peón negro).",
+        fen: "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+        acceptedMoves: ["e5d6"],
+        hintFrom: "e5",
+        hintTo: "d6",
+        successMessage:
+          "¡Genial! Eso es Captura al Paso (exd6). Recordá: si no lo comés en el turno inmediato, después ya no se puede. ¡Esta regla ya está activa en todas las partidas de la app!",
+      },
+    ],
+  },
 ];

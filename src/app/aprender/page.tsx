@@ -228,6 +228,23 @@ export default function LearnPage() {
             Practicá escribir en planilla
           </p>
         </Link>
+        <Link
+          href="/peon-dama"
+          className="col-span-2 rounded-2xl bg-gradient-to-br from-amber-950/60 to-slate-900 border border-amber-500/40 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3">
+            <span className="text-2xl">👑</span>
+            <div>
+              <h3 className="font-extrabold text-base text-white">
+                Peón de Dama (1. d4) y Celadas
+              </h3>
+              <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+                Apertura cerrada: Gambito de Dama, Londres y Trampa del Elefante
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-amber-300 shrink-0" />
+        </Link>
       </div>
 
       {/* Course Progress Bar */}
@@ -253,7 +270,7 @@ export default function LearnPage() {
 
       {/* Lessons List */}
       <div className="space-y-3">
-        <h2 className="text-lg font-extrabold text-white">Las 7 Lecciones Interactivas</h2>
+        <h2 className="text-lg font-extrabold text-white">Las 8 Lecciones Interactivas</h2>
         {LESSONS.map((lesson) => {
           const done = completedSet.has(lesson.id);
           return (

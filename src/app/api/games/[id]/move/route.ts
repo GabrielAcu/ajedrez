@@ -76,6 +76,7 @@ export async function POST(
         status = ${status},
         winner_id = ${winnerId},
         result_reason = ${resultReason},
+        draw_offer_by = NULL,
         updated_at = NOW()
       WHERE id = ${id}
       RETURNING *

@@ -15,7 +15,7 @@ import {
   playErrorSound,
   playGameEndSound,
 } from "@/lib/chess-sounds";
-import { ArrowLeft, Flag, FlipVertical2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Flag, FlipVertical2, Handshake, ShieldCheck } from "lucide-react";
 
 function formatClock(ms: number) {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -210,16 +210,42 @@ export default function OnlineGameRoomPage() {
     }
   };
 
+  const handleDrawAction = async (action: "offer" | "accept" | "decline") => {
+    if (!myColor || gameRow.status !== "active" || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/games/${gameRow.id}/draw`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setGameRow(data.game as OnlineGame);
+        if (action === "accept") {
+          playGameEndSound();
+          setShowEndModal(true);
+          refreshProfile();
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const opponentProfile = myColor === "w" ? blackProfile : whiteProfile;
   const opponentName = opponentProfile?.display_name || "tu rival";
 
   const endSummary = (() => {
     if (gameRow.status !== "finished") return null;
     const iWon = gameRow.winner_id === profile.id;
-    if (!gameRow.winner_id || gameRow.result_reason === "draw") {
+    if (!gameRow.winner_id || gameRow.result_reason === "draw" || gameRow.result_reason === "draw_agreed") {
       return {
         title: "🤝 ¡Partida empatada!",
-        subtitle: "La partida finalizó en tablas (+25 XP).",
+        subtitle:
+          gameRow.result_reason === "draw_agreed"
+            ? `Acordaron tablas con ${opponentName} (+25 XP para cada uno).`
+            : "La partida finalizó en tablas (+25 XP).",
         tone: "border-sky-500/70 bg-sky-950/60",
       };
     }
@@ -319,6 +345,52 @@ export default function OnlineGameRoomPage() {
         />
       )}
 
+      {/* Incoming Draw Offer Banner */}
+      {gameRow.status === "active" &&
+        gameRow.draw_offer_by &&
+        gameRow.draw_offer_by !== profile.id && (
+          <div className="max-w-[440px] mx-auto rounded-2xl bg-sky-950/90 border-2 border-sky-400 p-4 space-y-3 shadow-lg">
+            <p className="text-base font-extrabold text-sky-100 text-center">
+              🤝 ¡{opponentName} te ofrece Tablas (Empate)!
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleDrawAction("accept")}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
+              >
+                Aceptar empate
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleDrawAction("decline")}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm"
+              >
+                Seguir jugando
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Outgoing Draw Offer indicator */}
+      {gameRow.status === "active" && gameRow.draw_offer_by === profile.id && (
+        <div className="max-w-[440px] mx-auto rounded-xl bg-sky-950/50 border border-sky-500/40 px-3.5 py-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-sky-200">
+            🤝 Oferta de tablas enviada a {opponentName}...
+          </span>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => handleDrawAction("decline")}
+            className="text-xs font-extrabold text-slate-300 underline"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+
       {/* Board */}
       <ChessBoard
         fen={gameRow.fen}
@@ -401,13 +473,21 @@ export default function OnlineGameRoomPage() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2 max-w-[440px] mx-auto">
+        <div className="grid grid-cols-3 gap-2 max-w-[440px] mx-auto">
           <button
             type="button"
             onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
             className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200"
           >
-            <FlipVertical2 className="w-4 h-4" /> Girar tablero
+            <FlipVertical2 className="w-4 h-4" /> Girar
+          </button>
+          <button
+            type="button"
+            disabled={submitting || gameRow.draw_offer_by === profile.id}
+            onClick={() => handleDrawAction("offer")}
+            className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-sky-950/60 border border-sky-500/40 text-sm font-bold text-sky-200 disabled:opacity-50"
+          >
+            <Handshake className="w-4 h-4" /> Tablas
           </button>
           <button
             type="button"

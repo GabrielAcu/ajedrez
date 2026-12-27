@@ -25,6 +25,7 @@ export interface OnlineGame {
   status: "active" | "finished";
   winner_id: string | null;
   result_reason: string | null;
+  draw_offer_by: string | null;
   turn: "w" | "b";
   updated_at: string;
   created_at: string;

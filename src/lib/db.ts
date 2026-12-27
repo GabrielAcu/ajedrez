@@ -55,10 +55,16 @@ export async function ensureSchema(): Promise<void> {
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'finished')),
       winner_id UUID REFERENCES users(id),
       result_reason TEXT,
+      draw_offer_by UUID REFERENCES users(id),
       turn TEXT NOT NULL DEFAULT 'w' CHECK (turn IN ('w', 'b')),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `;
+
+  await sql`
+    ALTER TABLE games
+    ADD COLUMN IF NOT EXISTS draw_offer_by UUID REFERENCES users(id)
   `;
 
   schemaInitialized = true;
