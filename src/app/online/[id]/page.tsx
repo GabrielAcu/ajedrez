@@ -439,15 +439,23 @@ export default function OnlineGameRoomPage() {
 
       {/* Controls / Finished Banner */}
       {gameRow.status === "finished" && endSummary ? (
-        <div className={`rounded-2xl border-2 p-4 text-center space-y-2.5 ${endSummary.tone}`}>
+        <div className={`rounded-2xl border-2 p-4 text-center space-y-3 ${endSummary.tone}`}>
           <p className="text-lg font-extrabold text-white">{endSummary.title}</p>
           <p className="text-sm text-slate-100 leading-relaxed">{endSummary.subtitle}</p>
-          <Link
-            href="/online"
-            className="inline-block px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
-          >
-            Volver al Lobby Familiar
-          </Link>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+            <Link
+              href={`/revisar/${gameRow.id}`}
+              className="px-5 py-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm"
+            >
+              🔍 Revisar jugadas y errores
+            </Link>
+            <Link
+              href="/online"
+              className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
+            >
+              Volver al Lobby
+            </Link>
+          </div>
         </div>
       ) : confirmResign ? (
         <div className="max-w-[440px] mx-auto rounded-2xl bg-rose-950/80 border-2 border-rose-500 p-3.5 text-center space-y-2.5">
@@ -507,6 +515,12 @@ export default function OnlineGameRoomPage() {
             <p className="text-2xl font-extrabold text-white">{endSummary.title}</p>
             <p className="text-base text-slate-100 leading-relaxed">{endSummary.subtitle}</p>
             <div className="flex flex-col gap-2.5 pt-1">
+              <Link
+                href={`/revisar/${gameRow.id}`}
+                className="w-full py-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-base"
+              >
+                🔍 Revisar jugadas y errores
+              </Link>
               <Link
                 href="/online"
                 className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base"

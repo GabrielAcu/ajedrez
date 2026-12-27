@@ -67,5 +67,20 @@ export async function ensureSchema(): Promise<void> {
     ADD COLUMN IF NOT EXISTS draw_offer_by UUID REFERENCES users(id)
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS saved_games (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source TEXT NOT NULL DEFAULT 'bot',
+      opponent_name TEXT NOT NULL,
+      player_color TEXT NOT NULL DEFAULT 'w' CHECK (player_color IN ('w', 'b')),
+      result TEXT NOT NULL CHECK (result IN ('win', 'loss', 'draw')),
+      result_reason TEXT NOT NULL DEFAULT 'checkmate',
+      pgn TEXT NOT NULL,
+      moves_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
   schemaInitialized = true;
 }

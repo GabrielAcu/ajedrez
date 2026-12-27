@@ -1,10 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Chess, Color, PieceSymbol, Square } from "chess.js";
 import { ChessBoard } from "@/components/ChessBoard";
 import { CoachBanner } from "@/components/CoachBanner";
 import { NotationSheet } from "@/components/NotationSheet";
+import { GameReviewPanel } from "@/components/GameReviewPanel";
+import {
+  analyzeVerboseMoves,
+  saveLocalGameRecord,
+  SavedGameRecord,
+} from "@/lib/game-review";
 import {
   isSoundEnabled,
   playChessMoveSound,
@@ -50,7 +57,11 @@ const EMPTY_COUNTS: Record<CoachSeverity, number> = {
 };
 
 export default function PlayPracticePage() {
-  const { addCloudXp } = useAuth();
+  const router = useRouter();
+  const { profile, addCloudXp } = useAuth();
+  const [savedGameId, setSavedGameId] = useState<string | null>(null);
+  const [savingGame, setSavingGame] = useState(false);
+  const [showInlineReview, setShowInlineReview] = useState(false);
 
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("principiante");
@@ -125,6 +136,88 @@ export default function PlayPracticePage() {
     };
   }, []);
 
+  const reviewedMoves = useMemo(
+    () => analyzeVerboseMoves(historySans),
+    [historySans]
+  );
+
+  const persistCurrentGame = useCallback(
+    async (
+      sans: string[],
+      result: "win" | "loss" | "draw",
+      resultReason: string
+    ): Promise<string | null> => {
+      if (sans.length === 0) return null;
+      const pgnBuilder = new Chess();
+      for (const s of sans) pgnBuilder.move(s);
+      const pgn = pgnBuilder.pgn();
+
+      const botLabel =
+        botLevel === "principiante"
+          ? "Bot Fácil"
+          : botLevel === "intermedio"
+          ? "Bot Medio"
+          : "Bot Difícil";
+      const opponentName = playMode === "bot" ? botLabel : "2 Jugadores";
+      const source = playMode === "bot" ? "bot" : "local";
+
+      let finalId = `local-${Date.now()}`;
+      if (profile) {
+        try {
+          const res = await fetch("/api/history", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              source,
+              opponentName,
+              playerColor: "w",
+              result,
+              resultReason,
+              pgn,
+              movesCount: sans.length,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.id) finalId = data.id;
+          }
+        } catch {
+          // fallback to local id
+        }
+      }
+
+      const rec: SavedGameRecord = {
+        id: finalId,
+        source,
+        opponentName,
+        opponentEmoji: source === "bot" ? "🤖" : "👥",
+        playerColor: "w",
+        result,
+        resultReason,
+        pgn,
+        movesCount: sans.length,
+        createdAt: new Date().toISOString(),
+      };
+      saveLocalGameRecord(rec);
+      setSavedGameId(finalId);
+      return finalId;
+    },
+    [botLevel, playMode, profile]
+  );
+
+  // Auto-save whenever a Bot or 2-player game finishes (including if the Bot checkmates!)
+  useEffect(() => {
+    if (!isGameOver || savedGameId || historySans.length === 0) return;
+    const g = new Chess(fen);
+    let result: "win" | "loss" | "draw" = "draw";
+    let reason = "draw";
+    if (g.isCheckmate()) {
+      reason = "checkmate";
+      result = g.turn() === "b" ? "win" : "loss";
+    }
+    persistCurrentGame(historySans, result, reason);
+  }, [isGameOver, savedGameId, historySans, fen, persistCurrentGame]);
+
   const recordMistake = useCallback((fb: CoachFeedback) => {
     if (fb.category === "none") return;
     const prog = loadLocalProgress();
@@ -171,6 +264,7 @@ export default function PlayPracticePage() {
       }
 
       if (sim.isCheckmate()) {
+        const updatedSans = [...historySans, move.san];
         const playerWon = playMode === "bot" && move.color === "w";
         const prog = loadLocalProgress();
         prog.gamesPlayed += 1;
@@ -178,6 +272,13 @@ export default function PlayPracticePage() {
         const updated = addXpAndTouchStreak(prog, playerWon ? 40 : 15);
         saveLocalProgress(updated);
         addCloudXp(playerWon ? 40 : 15);
+        persistCurrentGame(updatedSans, playerWon ? "win" : "loss", "checkmate");
+        return;
+      }
+
+      if (sim.isDraw()) {
+        const updatedSans = [...historySans, move.san];
+        persistCurrentGame(updatedSans, "draw", "draw");
         return;
       }
 
@@ -185,7 +286,17 @@ export default function PlayPracticePage() {
         triggerBotMove(nextFen, botLevel);
       }
     },
-    [fen, coachEnabled, playMode, botLevel, triggerBotMove, recordMistake, addCloudXp]
+    [
+      fen,
+      historySans,
+      coachEnabled,
+      playMode,
+      botLevel,
+      triggerBotMove,
+      recordMistake,
+      addCloudXp,
+      persistCurrentGame,
+    ]
   );
 
   const handlePlayerMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
@@ -233,6 +344,8 @@ export default function PlayPracticePage() {
     setFeedback(null);
     setBlundersAvoided(0);
     setMoveCounts(EMPTY_COUNTS);
+    setSavedGameId(null);
+    setShowInlineReview(false);
   };
 
   return (
@@ -418,16 +531,86 @@ export default function PlayPracticePage() {
         </button>
       </div>
 
+      {/* Post-game quick summary */}
+      {isGameOver && (
+        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border-2 border-emerald-500/60 p-4 text-center space-y-2.5">
+          <p className="text-lg font-extrabold text-white">{statusText}</p>
+          <p className="text-sm text-slate-200">
+            Partida guardada en tu perfil. Errores evitados:{" "}
+            <strong className="text-emerald-400">{blundersAvoided}</strong> · Pésimos:{" "}
+            <strong className="text-rose-400">{moveCounts.blunder}</strong>
+          </p>
+          <div className="flex gap-2 justify-center pt-1">
+            {savedGameId && (
+              <Link
+                href={`/revisar/${savedGameId}`}
+                className="px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm"
+              >
+                🔍 Revisar errores
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleReset}
+              className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
+            >
+              Jugar otra
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Save & Review button even mid-game */}
+      {historySans.length >= 2 && !isGameOver && (
+        <div className="max-w-[440px] mx-auto flex gap-2">
+          <button
+            type="button"
+            onClick={() => setShowInlineReview((v) => !v)}
+            className="flex-1 py-2.5 rounded-xl bg-slate-900 border border-sky-500/40 text-sky-300 text-sm font-extrabold"
+          >
+            {showInlineReview ? "Ocultar análisis" : "🔍 Ver jugadas buenas/malas"}
+          </button>
+          <button
+            type="button"
+            disabled={savingGame}
+            onClick={async () => {
+              setSavingGame(true);
+              const id = await persistCurrentGame(historySans, "draw", "saved");
+              setSavingGame(false);
+              if (id) router.push(`/revisar/${id}`);
+            }}
+            className="py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-sm font-extrabold"
+          >
+            {savingGame ? "Guardando..." : "💾 Guardar"}
+          </button>
+        </div>
+      )}
+
+      {/* Interactive Review Panel (clickable Brillante / Excelente / Malo / Pésimo!) */}
+      {(showInlineReview || isGameOver) && reviewedMoves.length > 0 && (
+        <GameReviewPanel
+          moves={reviewedMoves}
+          orientation={orientation}
+          defaultFilterColor={playMode === "bot" ? "w" : "both"}
+        />
+      )}
+
       {/* Live Spanish Tournament Notation Sheet */}
       <NotationSheet englishMoves={historySans} />
 
-      {/* Live 6-tier Move Classification Summary */}
-      {coachEnabled && (
+      {/* Quick clickable summary shortcut when inline review is closed */}
+      {coachEnabled && !showInlineReview && !isGameOver && (
         <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border border-slate-800 p-3.5">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
-            Resumen de tus jugadas
-          </p>
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Resumen de tus jugadas (tocá para ver)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowInlineReview(true)}
+            className="w-full grid grid-cols-3 gap-2 text-center"
+          >
             <div className="rounded-xl bg-cyan-950/60 border border-cyan-500/40 p-2">
               <p className="text-base font-black text-cyan-300">{moveCounts.brilliant}</p>
               <p className="text-xs font-bold text-cyan-200">!! Brillante</p>
@@ -452,25 +635,6 @@ export default function PlayPracticePage() {
               <p className="text-base font-black text-rose-300">{moveCounts.blunder}</p>
               <p className="text-xs font-bold text-rose-200">?? Pésimo</p>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Post-game quick summary */}
-      {isGameOver && (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border-2 border-emerald-500/60 p-4 text-center space-y-2.5">
-          <p className="text-lg font-extrabold text-white">{statusText}</p>
-          <p className="text-sm text-slate-200">
-            Errores evitados con el Coach:{" "}
-            <strong className="text-emerald-400">{blundersAvoided}</strong> · Pésimos:{" "}
-            <strong className="text-rose-400">{moveCounts.blunder}</strong>
-          </p>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="mt-1 px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base"
-          >
-            Jugar otra partida
           </button>
         </div>
       )}

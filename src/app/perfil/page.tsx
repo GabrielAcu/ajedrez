@@ -11,10 +11,13 @@ import {
 } from "@/lib/local-progress";
 import { LESSONS } from "@/lib/lessons-data";
 import { PUZZLES } from "@/lib/puzzles-data";
+import { loadLocalSavedGames, SavedGameRecord } from "@/lib/game-review";
 import {
   AlertTriangle,
   BookOpen,
+  ChevronRight,
   Flame,
+  History,
   LogOut,
   Puzzle,
   Trophy,
@@ -50,10 +53,32 @@ const MISTAKE_LABELS: {
 export default function ProfilePage() {
   const { profile, isConfigured, signOut } = useAuth();
   const [progress, setProgress] = useState<LocalProgress>(DEFAULT_PROGRESS);
+  const [savedGames, setSavedGames] = useState<SavedGameRecord[]>([]);
 
   useEffect(() => {
     setProgress(loadLocalProgress());
-  }, []);
+    const localGames = loadLocalSavedGames();
+    setSavedGames(localGames);
+
+    if (profile) {
+      fetch("/api/history", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data?.games) return;
+          const cloud = data.games as SavedGameRecord[];
+          const ids = new Set(cloud.map((g) => g.id));
+          const merged = [
+            ...cloud,
+            ...localGames.filter((l) => !ids.has(l.id)),
+          ].sort(
+            (a, b) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setSavedGames(merged);
+        })
+        .catch(() => {});
+    }
+  }, [profile]);
 
   const totalXp = Math.max(progress.xp, profile?.xp ?? 0);
 
@@ -112,6 +137,60 @@ export default function ProfilePage() {
           <p className="text-sm text-slate-300">Puzzles resueltos</p>
         </div>
       </div>
+
+      {/* Saved Games History (Online + Bot) */}
+      <section className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="w-5 h-5 text-sky-400" />
+            <h2 className="text-base font-extrabold text-white">
+              Mis Partidas Guardadas ({savedGames.length})
+            </h2>
+          </div>
+        </div>
+
+        {savedGames.length === 0 ? (
+          <p className="text-sm text-slate-400">
+            Cuando termines o guardes una partida (Online o vs Bot), aparecerá acá para revisar tus jugadas buenas, malas y pésimas.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {savedGames.slice(0, 15).map((g) => (
+              <Link
+                key={g.id}
+                href={`/revisar/${g.id}`}
+                className="flex items-center justify-between gap-3 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-500/50 p-3.5 active:scale-[0.98] transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-2xl shrink-0">{g.opponentEmoji || "♟️"}</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-white truncate">
+                      vs {g.opponentName}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {g.source === "online" ? "Online" : g.source === "bot" ? "Contra Bot" : "2 Jugadores"} ·{" "}
+                      <span
+                        className={
+                          g.result === "win"
+                            ? "text-emerald-400 font-bold"
+                            : g.result === "loss"
+                            ? "text-rose-400 font-bold"
+                            : "text-sky-300 font-bold"
+                        }
+                      >
+                        {g.result === "win" ? "Victoria" : g.result === "loss" ? "Derrota" : "Empate"}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-sky-300 bg-sky-500/15 px-2.5 py-1.5 rounded-lg shrink-0">
+                  Revisar <ChevronRight className="w-4 h-4" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Mistake Tracker */}
       <section className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
