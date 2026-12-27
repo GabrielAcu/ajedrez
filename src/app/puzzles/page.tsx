@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Chess, PieceSymbol, Square } from "chess.js";
 import { ChessPuzzle, PUZZLES, PuzzleDifficulty } from "@/lib/puzzles-data";
 import { ChessBoard } from "@/components/ChessBoard";
+import { playErrorSound, playSuccessSound } from "@/lib/chess-sounds";
 import {
   addXpAndTouchStreak,
   DEFAULT_PROGRESS,
@@ -60,6 +61,7 @@ export default function PuzzlesPage() {
     const uciShort = `${from}${to}`;
 
     if (puzzle.solution.includes(uciFull) || puzzle.solution.includes(uciShort)) {
+      playSuccessSound();
       setFen(sim.fen());
       setSolved(true);
       setWrongMsg(null);
@@ -74,6 +76,7 @@ export default function PuzzlesPage() {
         addCloudXp(puzzle.xp);
       }
     } else {
+      playErrorSound();
       setWrongMsg(`Casi... ${mv.san} no es la mejor jugada. ¡Intentá otra vez!`);
     }
   };

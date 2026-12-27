@@ -8,6 +8,10 @@ export const metadata: Metadata = {
   description:
     "App mobile para aprender los principios básicos del ajedrez, evitar errores y jugar online en familia.",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

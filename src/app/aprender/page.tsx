@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Chess, PieceSymbol, Square } from "chess.js";
 import { LESSONS, Lesson } from "@/lib/lessons-data";
 import { ChessBoard } from "@/components/ChessBoard";
 import { LearningGuide } from "@/components/LearningGuide";
+import { playErrorSound, playSuccessSound } from "@/lib/chess-sounds";
 import {
   addXpAndTouchStreak,
   DEFAULT_PROGRESS,
@@ -81,6 +83,7 @@ export default function LearnPage() {
     if (!mv) return;
 
     if (step.acceptedMoves.includes(uci) || step.acceptedMoves.includes(uciShort)) {
+      playSuccessSound();
       setFen(sim.fen());
       setStepSolved(true);
       setWrongMsg(null);
@@ -90,6 +93,7 @@ export default function LearnPage() {
         markLessonCompleted(activeLesson);
       }
     } else {
+      playErrorSound();
       setWrongMsg(
         `Esa jugada (${mv.san}) no es la que buscamos ahora. ¡Probá de nuevo o tocá "Pista"!`
       );
@@ -200,6 +204,30 @@ export default function LearnPage() {
 
       {/* Full Guided Learning Roadmap */}
       <LearningGuide progress={progress} />
+
+      {/* Special Modules: Italian Opening + Notation Trainer */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link
+          href="/italiana"
+          className="rounded-2xl bg-gradient-to-br from-rose-950/70 to-slate-900 border border-rose-500/40 p-4 active:scale-[0.98] transition"
+        >
+          <span className="text-2xl">🇮🇹</span>
+          <h3 className="font-extrabold text-base text-white mt-2">Italiana y Celadas</h3>
+          <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+            Fegatello, Légal, Evans y defensas
+          </p>
+        </Link>
+        <Link
+          href="/notacion"
+          className="rounded-2xl bg-gradient-to-br from-sky-950/70 to-slate-900 border border-sky-500/40 p-4 active:scale-[0.98] transition"
+        >
+          <span className="text-2xl">✍️</span>
+          <h3 className="font-extrabold text-base text-white mt-2">Notación y Tarjeta</h3>
+          <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+            Practicá escribir en planilla
+          </p>
+        </Link>
+      </div>
 
       {/* Course Progress Bar */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex items-center justify-between gap-3">

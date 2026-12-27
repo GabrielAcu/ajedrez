@@ -1,18 +1,30 @@
 {
   "name": "Ajedrez en Familia — Aprender y Jugar",
   "short_name": "Ajedrez",
-  "description": "App mobile para aprender principios básicos de ajedrez, evitar errores y jugar online en familia.",
+  "description": "App mobile para aprender principios básicos, Apertura Italiana, celadas, notación y jugar online en familia.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
   "orientation": "portrait",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }

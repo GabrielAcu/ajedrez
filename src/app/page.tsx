@@ -18,6 +18,7 @@ import { DEFAULT_PROGRESS, loadLocalProgress, LocalProgress } from "@/lib/local-
 import { LESSONS } from "@/lib/lessons-data";
 import { PUZZLES } from "@/lib/puzzles-data";
 import { LearningGuide } from "@/components/LearningGuide";
+import { PwaInstaller } from "@/components/PwaInstaller";
 
 const GOLDEN_RULES = [
   {
@@ -100,6 +101,9 @@ export default function HomePage() {
         </div>
       </header>
 
+      {/* PWA One-Tap Install Banner */}
+      <PwaInstaller />
+
       {/* Guided Learning Next Step */}
       <LearningGuide progress={progress} compact />
 
@@ -163,6 +167,36 @@ export default function HomePage() {
             <h3 className="font-extrabold text-base text-white">Guía y Lecciones</h3>
             <p className="text-sm text-slate-400 mt-1 leading-snug">
               Camino paso a paso y 7 lecciones
+            </p>
+          </div>
+        </Link>
+
+        <Link
+          href="/italiana"
+          className="rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex flex-col justify-between gap-3 hover:border-rose-500/50"
+        >
+          <div className="w-11 h-11 rounded-xl bg-rose-500/15 text-2xl flex items-center justify-center">
+            🇮🇹
+          </div>
+          <div>
+            <h3 className="font-extrabold text-base text-white">Italiana y Celadas</h3>
+            <p className="text-sm text-slate-400 mt-1 leading-snug">
+              Fegatello, Légal, Evans y cómo no caer
+            </p>
+          </div>
+        </Link>
+
+        <Link
+          href="/notacion"
+          className="rounded-2xl bg-slate-900 border border-slate-800 p-4 active:scale-[0.98] transition flex flex-col justify-between gap-3 hover:border-cyan-500/50"
+        >
+          <div className="w-11 h-11 rounded-xl bg-cyan-500/15 text-2xl flex items-center justify-center">
+            ✍️
+          </div>
+          <div>
+            <h3 className="font-extrabold text-base text-white">Notación y Tarjeta</h3>
+            <p className="text-sm text-slate-400 mt-1 leading-snug">
+              Anotá tus jugadas y las del rival
             </p>
           </div>
         </Link>

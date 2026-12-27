@@ -8,7 +8,9 @@ import { useAuth } from "@/context/AuthContext";
 import { OnlineGame, Profile } from "@/lib/types";
 import { ChessBoard } from "@/components/ChessBoard";
 import { CoachBanner } from "@/components/CoachBanner";
+import { NotationSheet } from "@/components/NotationSheet";
 import { analyzeMove, CoachFeedback } from "@/lib/chess-coach";
+import { playChessMoveSound, playErrorSound } from "@/lib/chess-sounds";
 import { ArrowLeft, Flag, FlipVertical2, ShieldCheck } from "lucide-react";
 
 function formatClock(ms: number) {
@@ -50,6 +52,9 @@ export default function OnlineGameRoomPage() {
       const g = data.game as OnlineGame;
       setGameRow((prev) => {
         if (!prev || prev.fen !== g.fen || prev.status !== g.status) {
+          if (prev && prev.fen !== g.fen) {
+            playChessMoveSound({});
+          }
           setWhiteClock(g.white_time_ms);
           setBlackClock(g.black_time_ms);
         }
@@ -161,10 +166,17 @@ export default function OnlineGameRoomPage() {
 
     const fb = analyzeMove(gameRow.fen, mv, sim.fen());
     if (gameRow.coach_enabled && fb.severity === "blunder") {
+      playErrorSound();
       setPendingBlunder({ from, to, promotion, feedback: fb });
       return;
     }
 
+    playChessMoveSound({
+      captured: Boolean(mv.captured),
+      isCheck: sim.isCheck(),
+      isCheckmate: sim.isCheckmate(),
+      isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
+    });
     commitOnlineMove(from, to, promotion, fb);
   };
 
@@ -337,6 +349,19 @@ export default function OnlineGameRoomPage() {
           </button>
         </div>
       )}
+      {/* Live Spanish Tournament Notation Sheet */}
+      <NotationSheet
+        englishMoves={(() => {
+          if (!gameRow.pgn) return [];
+          try {
+            const pgnGame = new Chess();
+            pgnGame.loadPgn(gameRow.pgn);
+            return pgnGame.history();
+          } catch {
+            return [];
+          }
+        })()}
+      />
     </div>
   );
 }

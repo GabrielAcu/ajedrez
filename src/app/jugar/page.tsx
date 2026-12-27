@@ -4,6 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, Color, PieceSymbol, Square } from "chess.js";
 import { ChessBoard } from "@/components/ChessBoard";
 import { CoachBanner } from "@/components/CoachBanner";
+import { NotationSheet } from "@/components/NotationSheet";
+import {
+  isSoundEnabled,
+  playChessMoveSound,
+  playErrorSound,
+  setSoundEnabled,
+} from "@/lib/chess-sounds";
 import {
   analyzeMove,
   BotLevel,
@@ -26,6 +33,8 @@ import {
   ShieldOff,
   Users,
   RefreshCw,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -46,10 +55,16 @@ export default function PlayPracticePage() {
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("principiante");
   const [coachEnabled, setCoachEnabled] = useState(true);
+  const [soundOn, setSoundOn] = useState(true);
   const [orientation, setOrientation] = useState<Color>("w");
 
   const [fen, setFen] = useState(() => new Chess().fen());
   const [historyFens, setHistoryFens] = useState<string[]>([new Chess().fen()]);
+  const [historySans, setHistorySans] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSoundOn(isSoundEnabled());
+  }, []);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [feedback, setFeedback] = useState<CoachFeedback | null>(null);
   const [botThinking, setBotThinking] = useState(false);
@@ -87,10 +102,17 @@ export default function PlayPracticePage() {
       const best = getBestBotMove(currentFen, level);
       if (best) {
         const next = new Chess(currentFen);
-        next.move(best);
+        const mv = next.move(best);
         const nextFen = next.fen();
+        playChessMoveSound({
+          captured: Boolean(mv.captured),
+          isCheck: next.isCheck(),
+          isCheckmate: next.isCheckmate(),
+          isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
+        });
         setFen(nextFen);
         setHistoryFens((prev) => [...prev, nextFen]);
+        setHistorySans((prev) => [...prev, mv.san]);
         setLastMove({ from: best.from, to: best.to });
       }
       setBotThinking(false);
@@ -122,8 +144,15 @@ export default function PlayPracticePage() {
       if (!move) return;
 
       const nextFen = sim.fen();
+      playChessMoveSound({
+        captured: Boolean(move.captured),
+        isCheck: sim.isCheck(),
+        isCheckmate: sim.isCheckmate(),
+        isCastle: move.flags.includes("k") || move.flags.includes("q"),
+      });
       setFen(nextFen);
       setHistoryFens((prev) => [...prev, nextFen]);
+      setHistorySans((prev) => [...prev, move.san]);
       setLastMove({ from: move.from, to: move.to });
       setPendingBlunder(null);
 
@@ -169,6 +198,7 @@ export default function PlayPracticePage() {
     const fb = analyzeMove(fen, move, sim.fen());
 
     if (coachEnabled && fb.severity === "blunder") {
+      playErrorSound();
       setPendingBlunder({ from, to, promotion, feedback: fb });
       return;
     }
@@ -185,6 +215,7 @@ export default function PlayPracticePage() {
     const stepsBack = playMode === "bot" && historyFens.length >= 3 && turn === "w" ? 2 : 1;
     const nextHistory = historyFens.slice(0, historyFens.length - stepsBack);
     setHistoryFens(nextHistory);
+    setHistorySans((prev) => prev.slice(0, Math.max(0, prev.length - stepsBack)));
     setFen(nextHistory[nextHistory.length - 1]);
     setLastMove(null);
     setFeedback(null);
@@ -197,6 +228,7 @@ export default function PlayPracticePage() {
     const initial = new Chess().fen();
     setFen(initial);
     setHistoryFens([initial]);
+    setHistorySans([]);
     setLastMove(null);
     setFeedback(null);
     setBlundersAvoided(0);
@@ -214,28 +246,43 @@ export default function PlayPracticePage() {
           <ArrowLeft className="w-4 h-4" /> Inicio
         </Link>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCoachEnabled((v) => !v);
-            setPendingBlunder(null);
-          }}
-          className={`inline-flex items-center gap-1.5 text-sm font-extrabold py-2 px-3.5 rounded-xl border transition ${
-            coachEnabled
-              ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300"
-              : "bg-slate-900 border-slate-700 text-slate-400"
-          }`}
-        >
-          {coachEnabled ? (
-            <>
-              <ShieldCheck className="w-4 h-4" /> Coach ON
-            </>
-          ) : (
-            <>
-              <ShieldOff className="w-4 h-4" /> Coach OFF
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              setSoundEnabled(next);
+            }}
+            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200"
+            aria-label={soundOn ? "Silenciar sonidos" : "Activar sonidos"}
+          >
+            {soundOn ? <Volume2 className="w-5 h-5 text-emerald-400" /> : <VolumeX className="w-5 h-5 text-slate-500" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCoachEnabled((v) => !v);
+              setPendingBlunder(null);
+            }}
+            className={`inline-flex items-center gap-1.5 text-sm font-extrabold py-2 px-3.5 rounded-xl border transition ${
+              coachEnabled
+                ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300"
+                : "bg-slate-900 border-slate-700 text-slate-400"
+            }`}
+          >
+            {coachEnabled ? (
+              <>
+                <ShieldCheck className="w-4 h-4" /> Coach ON
+              </>
+            ) : (
+              <>
+                <ShieldOff className="w-4 h-4" /> Coach OFF
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Mode Selector */}
@@ -370,6 +417,9 @@ export default function PlayPracticePage() {
           <RefreshCw className="w-4 h-4" /> Nueva
         </button>
       </div>
+
+      {/* Live Spanish Tournament Notation Sheet */}
+      <NotationSheet englishMoves={historySans} />
 
       {/* Live 6-tier Move Classification Summary */}
       {coachEnabled && (
