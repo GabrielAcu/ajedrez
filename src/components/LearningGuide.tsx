@@ -12,6 +12,7 @@ interface RoadmapStep {
   title: string;
   desc: string;
   href: string;
+  lessonId?: string;
   done: boolean;
 }
 
@@ -25,9 +26,11 @@ interface RoadmapStage {
 export function LearningGuide({
   progress,
   compact = false,
+  onSelectLesson,
 }: {
   progress: LocalProgress;
   compact?: boolean;
+  onSelectLesson?: (lessonId: string) => void;
 }) {
   const { profile } = useAuth();
   const doneLessons = new Set(progress.completedLessons);
@@ -41,6 +44,14 @@ export function LearningGuide({
   const medSolved = medIds.filter((id) => donePuzzles.has(id)).length;
   const hardSolved = hardIds.filter((id) => donePuzzles.has(id)).length;
 
+  const nextS1Lesson = !doneLessons.has("centro")
+    ? "centro"
+    : !doneLessons.has("desarrollo")
+    ? "desarrollo"
+    : "enroque";
+  const nextS2Lesson = !doneLessons.has("no-colgar") ? "no-colgar" : "valores";
+  const nextS3Lesson = !doneLessons.has("horquilla") ? "horquilla" : "mate-basico";
+
   const stages: RoadmapStage[] = [
     {
       stage: 1,
@@ -51,7 +62,8 @@ export function LearningGuide({
           id: "s1-l1",
           title: "Lecciones 1 a 3 (Centro, Desarrollo y Enroque)",
           desc: "Aprendé cómo arrancar bien cualquier partida sin regalar ventaja.",
-          href: "/aprender",
+          href: `/aprender?lesson=${nextS1Lesson}`,
+          lessonId: nextS1Lesson,
           done:
             doneLessons.has("centro") &&
             doneLessons.has("desarrollo") &&
@@ -75,7 +87,8 @@ export function LearningGuide({
           id: "s2-l2",
           title: "Lecciones 4 y 5 (No colgar piezas y Valores)",
           desc: "La regla de los 3 segundos para dejar de perder piezas por apuro.",
-          href: "/aprender",
+          href: `/aprender?lesson=${nextS2Lesson}`,
+          lessonId: nextS2Lesson,
           done: doneLessons.has("no-colgar") && doneLessons.has("valores"),
         },
         {
@@ -103,7 +116,8 @@ export function LearningGuide({
           id: "s3-l3",
           title: "Lecciones 6 y 7 (Horquilla y Mate Básico)",
           desc: "Aprendé a atacar 2 piezas a la vez y rematar partidas.",
-          href: "/aprender",
+          href: `/aprender?lesson=${nextS3Lesson}`,
+          lessonId: nextS3Lesson,
           done: doneLessons.has("horquilla") && doneLessons.has("mate-basico"),
         },
         {
@@ -161,23 +175,44 @@ export function LearningGuide({
       </div>
 
       {/* Highlighted Next Recommended Step */}
-      <Link
-        href={nextStep.href}
-        className="block rounded-2xl bg-gradient-to-r from-sky-600/25 to-emerald-600/25 border-2 border-emerald-500/60 p-4 active:scale-[0.98] transition"
-      >
-        <span className="inline-block text-xs font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2.5 py-1 rounded-full mb-1.5">
-          👉 Tu siguiente paso
-        </span>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-base font-extrabold text-white">{nextStep.title}</p>
-            <p className="text-sm text-slate-200 mt-0.5 leading-snug">
-              {nextStep.desc}
-            </p>
+      {nextStep.lessonId && onSelectLesson ? (
+        <button
+          type="button"
+          onClick={() => onSelectLesson(nextStep.lessonId!)}
+          className="w-full text-left block rounded-2xl bg-gradient-to-r from-sky-600/25 to-emerald-600/25 border-2 border-emerald-500/60 p-4 active:scale-[0.98] transition"
+        >
+          <span className="inline-block text-xs font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2.5 py-1 rounded-full mb-1.5">
+            👉 Tu siguiente paso
+          </span>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-base font-extrabold text-white">{nextStep.title}</p>
+              <p className="text-sm text-slate-200 mt-0.5 leading-snug">
+                {nextStep.desc}
+              </p>
+            </div>
+            <ChevronRight className="w-6 h-6 text-emerald-300 shrink-0" />
           </div>
-          <ChevronRight className="w-6 h-6 text-emerald-300 shrink-0" />
-        </div>
-      </Link>
+        </button>
+      ) : (
+        <Link
+          href={nextStep.href}
+          className="block rounded-2xl bg-gradient-to-r from-sky-600/25 to-emerald-600/25 border-2 border-emerald-500/60 p-4 active:scale-[0.98] transition"
+        >
+          <span className="inline-block text-xs font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2.5 py-1 rounded-full mb-1.5">
+            👉 Tu siguiente paso
+          </span>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-base font-extrabold text-white">{nextStep.title}</p>
+              <p className="text-sm text-slate-200 mt-0.5 leading-snug">
+                {nextStep.desc}
+              </p>
+            </div>
+            <ChevronRight className="w-6 h-6 text-emerald-300 shrink-0" />
+          </div>
+        </Link>
+      )}
 
       {/* Full 4-stage roadmap when not compact */}
       {!compact && (
@@ -188,37 +223,51 @@ export function LearningGuide({
                 <span>{st.emoji}</span> {st.title}
               </h3>
               <div className="space-y-2 pl-1">
-                {st.steps.map((step) => (
-                  <Link
-                    key={step.id}
-                    href={step.href}
-                    className={`flex items-start gap-3 p-3 rounded-2xl border transition ${
-                      step.done
-                        ? "bg-emerald-950/35 border-emerald-500/40"
-                        : step.id === nextStep.id
-                        ? "bg-slate-800/90 border-sky-400/70"
-                        : "bg-slate-950/70 border-slate-800"
-                    }`}
-                  >
-                    {step.done ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p
-                        className={`text-sm font-bold leading-snug ${
-                          step.done ? "text-emerald-200 line-through" : "text-white"
-                        }`}
-                      >
-                        {step.title}
-                      </p>
-                      <p className="text-sm text-slate-400 mt-0.5 leading-snug">
-                        {step.desc}
-                      </p>
-                    </div>
-                  </Link>
-                ))}
+                {st.steps.map((step) => {
+                  const cardClass = `w-full text-left flex items-start gap-3 p-3 rounded-2xl border transition active:scale-[0.98] ${
+                    step.done
+                      ? "bg-emerald-950/35 border-emerald-500/40"
+                      : step.id === nextStep.id
+                      ? "bg-slate-800/90 border-sky-400/70"
+                      : "bg-slate-950/70 border-slate-800"
+                  }`;
+                  const inner = (
+                    <>
+                      {step.done ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p
+                          className={`text-sm font-bold leading-snug ${
+                            step.done ? "text-emerald-200 line-through" : "text-white"
+                          }`}
+                        >
+                          {step.title}
+                        </p>
+                        <p className="text-sm text-slate-400 mt-0.5 leading-snug">
+                          {step.desc}
+                        </p>
+                      </div>
+                    </>
+                  );
+
+                  return step.lessonId && onSelectLesson ? (
+                    <button
+                      key={step.id}
+                      type="button"
+                      onClick={() => onSelectLesson(step.lessonId!)}
+                      className={cardClass}
+                    >
+                      {inner}
+                    </button>
+                  ) : (
+                    <Link key={step.id} href={step.href} className={cardClass}>
+                      {inner}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           ))}

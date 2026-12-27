@@ -40,6 +40,19 @@ export default function LearnPage() {
     setProgress(loadLocalProgress());
   }, [activeLesson]);
 
+  // Open lesson directly if navigated via ?lesson=<id>
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const lessonId = params.get("lesson");
+    if (lessonId) {
+      const found = LESSONS.find((l) => l.id === lessonId);
+      if (found) {
+        openLesson(found);
+      }
+    }
+  }, []);
+
   const completedSet = new Set(
     progress.completedLessons.filter((id) => VALID_LESSON_IDS.has(id))
   );
@@ -204,7 +217,13 @@ export default function LearnPage() {
       </header>
 
       {/* Full Guided Learning Roadmap */}
-      <LearningGuide progress={progress} />
+      <LearningGuide
+        progress={progress}
+        onSelectLesson={(lessonId) => {
+          const found = LESSONS.find((l) => l.id === lessonId);
+          if (found) openLesson(found);
+        }}
+      />
 
       {/* Special Modules: Italian Opening + Notation Trainer */}
       <div className="grid grid-cols-2 gap-3">
