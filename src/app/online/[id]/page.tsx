@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Chess, Color, PieceSymbol, Square } from "chess.js";
@@ -49,6 +49,7 @@ export default function OnlineGameRoomPage() {
   const [orientation, setOrientation] = useState<Color>("w");
   const [orientationInitialized, setOrientationInitialized] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [soundOn, setSoundOn] = useState(true);
 
   const [confirmResign, setConfirmResign] = useState(false);
@@ -72,14 +73,14 @@ export default function OnlineGameRoomPage() {
   }, []);
 
   const fetchGame = useCallback(async () => {
-    if (!gameId) return;
+    if (!gameId || submittingRef.current) return;
     try {
       const res = await fetch(`/api/games/${gameId}`, { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok || submittingRef.current) return;
       const data = await res.json();
       const g = data.game as OnlineGame;
       setGameRow((prev) => {
-        if (!prev || prev.fen !== g.fen || prev.status !== g.status) {
+        if (!prev || prev.fen !== g.fen || prev.status !== g.status || prev.draw_offer_by !== g.draw_offer_by) {
           if (prev && prev.status === "active" && g.status === "finished") {
             playGameEndSound();
             setShowEndModal(true);
@@ -89,8 +90,9 @@ export default function OnlineGameRoomPage() {
           }
           setWhiteClock(g.white_time_ms);
           setBlackClock(g.black_time_ms);
+          return g;
         }
-        return g;
+        return prev;
       });
       setWhiteProfile(data.whiteProfile || null);
       setBlackProfile(data.blackProfile || null);
@@ -108,13 +110,18 @@ export default function OnlineGameRoomPage() {
     fetchGame();
   }, [fetchGame]);
 
+  const fetchGameRef = useRef(fetchGame);
+  fetchGameRef.current = fetchGame;
+
+  // Fast 1.2s stable polling while game is active (never resets timer on every move)
+  const isActive = gameRow?.status === "active";
   useEffect(() => {
-    if (!gameRow || gameRow.status !== "active") return;
+    if (!isActive) return;
     const id = setInterval(() => {
-      fetchGame();
-    }, 2500);
+      fetchGameRef.current();
+    }, 1200);
     return () => clearInterval(id);
-  }, [gameRow, fetchGame]);
+  }, [isActive]);
 
   useEffect(() => {
     if (
@@ -159,11 +166,48 @@ export default function OnlineGameRoomPage() {
     promotion: PieceSymbol | undefined,
     fb: CoachFeedback | null
   ) => {
-    if (!myColor || submitting) return;
+    if (!myColor || submittingRef.current) return;
+
+    // 1. Optimistic UI: update the board IMMEDIATELY in 0ms!
+    const previousRow = gameRow;
+    const sim = new Chess(gameRow.fen);
+    const mv = sim.move({ from, to, promotion: promotion || "q" });
+    if (!mv) return;
+
+    submittingRef.current = true;
     setSubmitting(true);
     setPendingBlunder(null);
     if (gameRow.coach_enabled && fb) setFeedback(fb);
 
+    const optimisticStatus =
+      sim.isCheckmate() || sim.isDraw() ? "finished" : "active";
+    const optimisticWinner = sim.isCheckmate() ? profile.id : null;
+    const optimisticReason = sim.isCheckmate()
+      ? "checkmate"
+      : sim.isDraw()
+      ? "draw"
+      : null;
+
+    setGameRow({
+      ...gameRow,
+      fen: sim.fen(),
+      pgn: sim.pgn(),
+      last_move_from: mv.from,
+      last_move_to: mv.to,
+      turn: sim.turn(),
+      white_time_ms: whiteClock,
+      black_time_ms: blackClock,
+      draw_offer_by: null,
+      status: optimisticStatus,
+      winner_id: optimisticWinner,
+      result_reason: optimisticReason,
+    });
+
+    if (optimisticStatus === "finished") {
+      setShowEndModal(true);
+    }
+
+    // 2. Persist to Neon Postgres in background
     try {
       const res = await fetch(`/api/games/${gameRow.id}/move`, {
         method: "POST",
@@ -183,8 +227,14 @@ export default function OnlineGameRoomPage() {
           setShowEndModal(true);
           refreshProfile();
         }
+      } else {
+        // Revert if server rejected
+        setGameRow(previousRow);
       }
+    } catch {
+      setGameRow(previousRow);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

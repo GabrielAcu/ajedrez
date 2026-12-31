@@ -137,9 +137,10 @@ export default function PlayPracticePage() {
     return turn === "w" ? "Turno de Blancas" : "Turno de Negras";
   })();
 
+  // Only run full-game review when the Review modal is actually opened (prevents O(N^2) lag during play!)
   const reviewedMoves = useMemo(
-    () => analyzeVerboseMoves(historySans),
-    [historySans]
+    () => (showReviewModal ? analyzeVerboseMoves(historySans) : []),
+    [showReviewModal, historySans]
   );
 
   const persistCurrentGame = useCallback(
@@ -239,7 +240,7 @@ export default function PlayPracticePage() {
         setHintSquares(null);
       }
       setBotThinking(false);
-    }, 450);
+    }, 150);
   }, []);
 
   const recordMistake = useCallback((fb: CoachFeedback) => {

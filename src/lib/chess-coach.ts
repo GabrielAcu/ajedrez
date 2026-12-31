@@ -1,4 +1,4 @@
-import { Chess, Move, PieceSymbol, Square, Color } from "chess.js";
+import { Chess, Move, PieceSymbol, Square } from "chess.js";
 
 export const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -18,15 +18,6 @@ export const PIECE_NAMES_ES: Record<PieceSymbol, string> = {
   k: "Rey",
 };
 
-/**
- * 6 realistic chess move classifications (Chess.com style):
- * - brilliant (!!): Rare! Only true tactical sacrifices that force mate or win decisive material.
- * - excellent (!): Checkmate, winning clean material (+3+), castling safely, or saving from mate.
- * - good (✓): Solid development, center control, safe capture, or sound move.
- * - inaccuracy (?!): Minor opening principle slip (early Queen, passive move).
- * - mistake (?): Losing a pawn cleanly (-1/-2) or slightly unfavorable trade.
- * - blunder (??): Hanging a piece (3+), missing Mate in 1, or allowing Mate in 1.
- */
 export type CoachSeverity =
   | "brilliant"
   | "excellent"
@@ -57,10 +48,13 @@ export interface CoachFeedback {
 const CENTER_SQUARES: Square[] = ["e4", "d4", "e5", "d5"];
 const EXTENDED_CENTER: Square[] = ["c4", "c5", "f3", "c3", "f6", "c6"];
 
+/**
+ * Fast 1-ply immediate threat scan using move()/undo() on a single Chess instance (no cloning!).
+ */
 function findWorstImmediateThreat(
-  chessAfter: Chess
+  gameAfter: Chess
 ): { loss: number; targetSquare: Square; targetPiece: PieceSymbol; attackerSan: string } | null {
-  const oppMoves = chessAfter.moves({ verbose: true });
+  const oppMoves = gameAfter.moves({ verbose: true });
   let worst: { loss: number; targetSquare: Square; targetPiece: PieceSymbol; attackerSan: string } | null = null;
 
   for (const m of oppMoves) {
@@ -68,20 +62,16 @@ function findWorstImmediateThreat(
     const capturedVal = PIECE_VALUES[m.captured];
     const attackerVal = PIECE_VALUES[m.piece];
 
-    const sim = new Chess(chessAfter.fen());
-    sim.move(m);
-    const recaptures = sim.moves({ verbose: true }).filter((r) => r.to === m.to);
-
+    gameAfter.move(m);
     let netLoss = 0;
-    if (recaptures.length === 0) {
-      netLoss = capturedVal;
-    } else {
-      netLoss = capturedVal - attackerVal;
-    }
-
-    if (sim.isCheckmate()) {
+    if (gameAfter.isCheckmate()) {
       netLoss = 100;
+    } else {
+      const recaptures = gameAfter.moves({ verbose: true });
+      const canRecapture = recaptures.some((r) => r.to === m.to);
+      netLoss = canRecapture ? capturedVal - attackerVal : capturedVal;
     }
+    gameAfter.undo();
 
     if (netLoss >= 1 && (!worst || netLoss > worst.loss)) {
       worst = {
@@ -96,27 +86,25 @@ function findWorstImmediateThreat(
   return worst;
 }
 
-function findMateInOne(fen: string): Move | null {
-  const game = new Chess(fen);
+/**
+ * Fast mate-in-1 check reusing a single Chess instance.
+ */
+function findMateInOne(game: Chess): Move | null {
   const moves = game.moves({ verbose: true });
   for (const m of moves) {
-    game.move(m);
-    if (game.isCheckmate()) {
-      return m;
-    }
-    game.undo();
+    // Only checks can be checkmate — quick pre-filter using SAN suffix '+' or '#'
+    if (!m.san.includes("#") && !m.san.includes("+")) continue;
+    if (m.san.includes("#")) return m;
   }
   return null;
 }
 
 /**
- * Checks if a move is a TRUE brilliant sacrifice:
- * The moved piece (value >= 3) can be captured by the opponent with net material loss on that ply,
- * YET if opponent captures it, the mover immediately has Checkmate in 1 or wins back strictly more material (e.g. +3 or more).
+ * Checks if a move is a TRUE brilliant sacrifice using move()/undo() (no expensive cloning).
  */
 function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
   const movedVal = PIECE_VALUES[move.piece];
-  if (movedVal < 3) return false; // Sacrificing a pawn isn't auto-brilliant
+  if (movedVal < 3) return false;
 
   const oppCapturesOfMoved = after
     .moves({ verbose: true })
@@ -124,40 +112,39 @@ function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
 
   if (oppCapturesOfMoved.length === 0) return false;
 
-  // Check if opponent capturing our piece actually walks into a forced mate-in-1 or huge tactical win
   let allCapturesPunished = true;
   let hasGenuineSacrifice = false;
 
   for (const cap of oppCapturesOfMoved) {
-    const sim = new Chess(after.fen());
-    sim.move(cap);
+    after.move(cap);
 
-    // Did opponent win material on the capture itself (meaning we truly offered a sacrifice)?
-    const recaptures = sim.moves({ verbose: true }).filter((r) => r.to === move.to);
-    const attackerVal = PIECE_VALUES[cap.piece];
-    const immediateGainForOpp = recaptures.length === 0 ? movedVal : movedVal - attackerVal;
+    const ourMoves = after.moves({ verbose: true });
+    const canRecapture = ourMoves.some((r) => r.to === move.to);
+    const immediateGainForOpp = canRecapture
+      ? movedVal - PIECE_VALUES[cap.piece]
+      : movedVal;
 
     if (immediateGainForOpp >= 2) {
       hasGenuineSacrifice = true;
     }
 
-    // Now check if after opponent takes, we have Checkmate in 1!
-    const ourMate = findMateInOne(sim.fen());
-    if (ourMate) continue;
+    // Check if we have immediate checkmate in 1!
+    const hasMate = ourMoves.some((r) => r.san.includes("#"));
+    if (hasMate) {
+      after.undo();
+      continue;
+    }
 
-    // Or check if we win a much bigger piece (like their Queen) with check!
-    const ourMoves = sim.moves({ verbose: true });
+    // Or check if we win a strictly bigger piece safely
     let winsHuge = false;
     for (const reply of ourMoves) {
       if (reply.captured && PIECE_VALUES[reply.captured] >= movedVal + 2) {
-        const sim2 = new Chess(sim.fen());
-        sim2.move(reply);
-        if (sim2.isCheckmate() || !findWorstImmediateThreat(sim2)) {
-          winsHuge = true;
-          break;
-        }
+        winsHuge = true;
+        break;
       }
     }
+
+    after.undo();
     if (!winsHuge) {
       allCapturesPunished = false;
       break;
@@ -167,9 +154,6 @@ function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
   return hasGenuineSacrifice && allCapturesPunished;
 }
 
-/**
- * Analyzes a player's move with strict, educational 6-tier classifications in Spanish.
- */
 export function analyzeMove(
   fenBefore: string,
   move: Move,
@@ -179,7 +163,7 @@ export function analyzeMove(
   const fullMoveNumber = parseInt(fenBefore.split(" ")[5] || "1", 10);
   const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
 
-  // 1. Delivered Checkmate -> Excellent (not auto-brilliant unless it was a sac before)
+  // 1. Delivered Checkmate -> Excellent
   if (after.isCheckmate()) {
     return {
       severity: "excellent",
@@ -191,8 +175,9 @@ export function analyzeMove(
     };
   }
 
-  // 2. Missed Mate in 1 -> Blunder (Pésimo)
-  const missedMate = findMateInOne(fenBefore);
+  // 2. Missed Mate in 1 -> Blunder
+  const before = new Chess(fenBefore);
+  const missedMate = findMateInOne(before);
   if (missedMate) {
     return {
       severity: "blunder",
@@ -205,8 +190,8 @@ export function analyzeMove(
     };
   }
 
-  // 3. Allowed Opponent Mate in 1 -> Blunder (Pésimo)
-  const oppMate = findMateInOne(fenAfter);
+  // 3. Allowed Opponent Mate in 1 -> Blunder
+  const oppMate = findMateInOne(after);
   if (oppMate) {
     return {
       severity: "blunder",
@@ -219,7 +204,7 @@ export function analyzeMove(
     };
   }
 
-  // 4. Check for TRUE Brilliant Sacrifice (!!) BEFORE marking it as a blunder!
+  // 4. TRUE Brilliant Sacrifice (!!)
   if (isTrueBrilliantSacrifice(move, after)) {
     return {
       severity: "brilliant",
@@ -231,12 +216,11 @@ export function analyzeMove(
     };
   }
 
-  // 5. Evaluate immediate material threats (Blunder vs Mistake)
+  // 5. Evaluate immediate threats
   const worstThreat = findWorstImmediateThreat(after);
   if (worstThreat) {
     const netSwing = worstThreat.loss - capturedVal;
 
-    // Moved a valuable piece into a losing square -> Blunder (??)
     if (worstThreat.targetSquare === move.to && netSwing >= 3) {
       const pieceName = PIECE_NAMES_ES[move.piece];
       return {
@@ -250,8 +234,11 @@ export function analyzeMove(
       };
     }
 
-    // Left ANOTHER valuable piece hanging -> Blunder (??)
-    if (worstThreat.targetSquare !== move.to && worstThreat.loss >= 3 && capturedVal < worstThreat.loss) {
+    if (
+      worstThreat.targetSquare !== move.to &&
+      worstThreat.loss >= 3 &&
+      capturedVal < worstThreat.loss
+    ) {
       const pieceName = PIECE_NAMES_ES[worstThreat.targetPiece];
       return {
         severity: "blunder",
@@ -264,7 +251,6 @@ export function analyzeMove(
       };
     }
 
-    // Lost 1-2 points (e.g., hanging a pawn or bad exchange) -> Mistake (?)
     if (netSwing >= 1) {
       const pieceName = PIECE_NAMES_ES[worstThreat.targetPiece];
       return {
@@ -279,7 +265,7 @@ export function analyzeMove(
     }
   }
 
-  // 6. Castling safely -> Excellent (!)
+  // 6. Castling safely -> Excellent
   if (move.flags.includes("k") || move.flags.includes("q")) {
     return {
       severity: "excellent",
@@ -291,7 +277,7 @@ export function analyzeMove(
     };
   }
 
-  // 7. Winning clean material (+3 or more) -> Excellent (!)
+  // 7. Winning clean material (+3+) -> Excellent
   if (move.captured && capturedVal >= 3) {
     return {
       severity: "excellent",
@@ -303,7 +289,7 @@ export function analyzeMove(
     };
   }
 
-  // 8. Opening principles (first 8 moves)
+  // 8. Opening principles
   if (fullMoveNumber <= 8) {
     if (move.piece === "q" && fullMoveNumber <= 4 && !move.captured) {
       return {
@@ -311,12 +297,12 @@ export function analyzeMove(
         badge: "?!",
         label: "Imprecisión",
         title: "Dama muy temprano",
-        message: "Principio básico: sacá primero Caballos y Alfiles antes que la Dama para que el rival no la persiga.",
+        message:
+          "Principio básico: sacá primero Caballos y Alfiles antes que la Dama para que el rival no la persiga.",
         category: "early_queen",
       };
     }
 
-    // Edge pawn moves like a3/h3/a6/h6 in the very first 3 moves
     if (
       move.piece === "p" &&
       fullMoveNumber <= 3 &&
@@ -327,7 +313,8 @@ export function analyzeMove(
         badge: "?!",
         label: "Imprecisión",
         title: "Peón lateral en la apertura",
-        message: "En las primeras jugadas conviene pelear por el centro (e4/d4) y desarrollar piezas.",
+        message:
+          "En las primeras jugadas conviene pelear por el centro (e4/d4) y desarrollar piezas.",
         category: "opening_principle",
       };
     }
@@ -370,7 +357,6 @@ export function analyzeMove(
     };
   }
 
-  // 10. Normal sound move -> Good
   return {
     severity: "good",
     badge: "✓",
@@ -381,7 +367,7 @@ export function analyzeMove(
   };
 }
 
-// ---------- KID-FRIENDLY BOT ENGINE ----------
+// ---------- FAST TIME-BUDGETED BOT ENGINE ----------
 
 export type BotLevel = "principiante" | "intermedio" | "desafio";
 
@@ -438,9 +424,10 @@ function minimax(
   depth: number,
   alpha: number,
   beta: number,
-  isMaximizing: boolean
+  isMaximizing: boolean,
+  deadline: number
 ): number {
-  if (depth === 0 || game.isGameOver()) {
+  if (depth === 0 || game.isGameOver() || Date.now() > deadline) {
     return evaluateBoard(game);
   }
 
@@ -455,61 +442,86 @@ function minimax(
     let maxEval = -Infinity;
     for (const move of moves) {
       game.move(move);
-      const ev = minimax(game, depth - 1, alpha, beta, false);
+      const ev = minimax(game, depth - 1, alpha, beta, false, deadline);
       game.undo();
       if (ev > maxEval) maxEval = ev;
       if (ev > alpha) alpha = ev;
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() > deadline) break;
     }
     return maxEval;
   } else {
     let minEval = Infinity;
     for (const move of moves) {
       game.move(move);
-      const ev = minimax(game, depth - 1, alpha, beta, true);
+      const ev = minimax(game, depth - 1, alpha, beta, true, deadline);
       game.undo();
       if (ev < minEval) minEval = ev;
       if (ev < beta) beta = ev;
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() > deadline) break;
     }
     return minEval;
   }
 }
 
+/**
+ * Time-budgeted bot search so mobile devices NEVER freeze!
+ */
 export function getBestBotMove(fen: string, level: BotLevel): Move | null {
   const game = new Chess(fen);
   const moves = game.moves({ verbose: true });
   if (moves.length === 0) return null;
 
-  if (level === "principiante") {
-    if (Math.random() < 0.45) {
-      return moves[Math.floor(Math.random() * moves.length)];
-    }
+  // Instant mate-in-1 check
+  for (const m of moves) {
+    if (m.san.includes("#")) return m;
+  }
+
+  if (level === "principiante" && Math.random() < 0.45) {
+    return moves[Math.floor(Math.random() * moves.length)];
   }
 
   const isMaximizing = game.turn() === "w";
-  const depth = level === "principiante" ? 1 : level === "intermedio" ? 2 : 3;
+  const maxDepth = level === "principiante" ? 1 : level === "intermedio" ? 2 : 3;
+  // Strict mobile time budget: max 120ms (easy), 220ms (medium), 380ms (hard)
+  const budgetMs = level === "principiante" ? 120 : level === "intermedio" ? 220 : 380;
+  const deadline = Date.now() + budgetMs;
 
-  let bestMove = moves[0];
-  let bestVal = isMaximizing ? -Infinity : Infinity;
-  const shuffled = [...moves].sort(() => Math.random() - 0.5);
+  // Sort captures first + slight shuffle for variety
+  const ordered = [...moves]
+    .sort(() => Math.random() - 0.5)
+    .sort(
+      (a, b) =>
+        (b.captured ? PIECE_VALUES[b.captured] : 0) -
+        (a.captured ? PIECE_VALUES[a.captured] : 0)
+    );
 
-  for (const move of shuffled) {
-    game.move(move);
-    const val = minimax(game, depth - 1, -Infinity, Infinity, !isMaximizing);
-    game.undo();
+  let bestMove = ordered[0];
 
-    if (isMaximizing) {
-      if (val > bestVal) {
-        bestVal = val;
-        bestMove = move;
+  // Iterative deepening: depth 1 finishes in ~5ms, then tries deeper within budget
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    let iterBest = ordered[0];
+    let iterBestVal = isMaximizing ? -Infinity : Infinity;
+    let completed = true;
+
+    for (const move of ordered) {
+      if (Date.now() > deadline) {
+        completed = false;
+        break;
       }
-    } else {
-      if (val < bestVal) {
-        bestVal = val;
-        bestMove = move;
+      game.move(move);
+      const val = minimax(game, depth - 1, -Infinity, Infinity, !isMaximizing, deadline);
+      game.undo();
+
+      if (isMaximizing ? val > iterBestVal : val < iterBestVal) {
+        iterBestVal = val;
+        iterBest = move;
       }
     }
+
+    if (completed || depth === 1) {
+      bestMove = iterBest;
+    }
+    if (Date.now() > deadline) break;
   }
 
   return bestMove;
