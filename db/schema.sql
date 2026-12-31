@@ -57,3 +57,27 @@ CREATE TABLE IF NOT EXISTS saved_games (
 );
 
 CREATE INDEX IF NOT EXISTS idx_saved_games_user ON saved_games(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS coach_profiles (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  coach_name TEXT NOT NULL DEFAULT 'Profe Kasparov',
+  coach_emoji TEXT NOT NULL DEFAULT '🧙‍♂️',
+  style TEXT NOT NULL DEFAULT 'nene10' CHECK (style IN ('nene10', 'joven15', 'adulto')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS personal_mistakes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  fen_before TEXT NOT NULL,
+  player_color TEXT NOT NULL DEFAULT 'w' CHECK (player_color IN ('w', 'b')),
+  bad_move_es TEXT NOT NULL,
+  best_move_uci TEXT NOT NULL,
+  best_move_es TEXT NOT NULL,
+  opponent_name TEXT NOT NULL DEFAULT 'Rival',
+  reason TEXT NOT NULL,
+  solved BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_personal_mistakes_user ON personal_mistakes(user_id, solved, created_at DESC);

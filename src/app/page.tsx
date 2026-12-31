@@ -104,6 +104,32 @@ export default function HomePage() {
       {/* PWA One-Tap Install Banner */}
       <PwaInstaller />
 
+      {/* Personal Coach Hub CTA */}
+      <Link
+        href="/coach"
+        className="block rounded-3xl bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-indigo-500/50 p-4 active:scale-[0.98] transition"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 text-2xl flex items-center justify-center shrink-0">
+              🧙‍♂️
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-300">
+                100% Personalizado
+              </span>
+              <h2 className="text-base font-extrabold text-white truncate">
+                Tu Profesor y Puzzles de Revancha
+              </h2>
+              <p className="text-xs text-slate-300 mt-0.5 leading-snug">
+                Tu ADN, misión de hoy, errores propios y chat posicional
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-6 h-6 text-indigo-300 shrink-0" />
+        </div>
+      </Link>
+
       {/* Guided Learning Next Step */}
       <LearningGuide progress={progress} compact />
 
