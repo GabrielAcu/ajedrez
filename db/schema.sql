@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS personal_mistakes (
   bad_move_es TEXT NOT NULL,
   best_move_uci TEXT NOT NULL,
   best_move_es TEXT NOT NULL,
+  continuation_json TEXT,
   opponent_name TEXT NOT NULL DEFAULT 'Rival',
   reason TEXT NOT NULL,
   solved BOOLEAN NOT NULL DEFAULT FALSE,

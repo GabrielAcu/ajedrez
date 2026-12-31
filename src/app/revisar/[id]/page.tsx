@@ -246,6 +246,7 @@ export default function ReviewGamePage() {
       <GameReviewPanel
         moves={reviewedMoves}
         orientation={record.playerColor}
+        coachConfig={coachConfig}
         defaultFilterColor={record.source === "local" ? "both" : record.playerColor}
       />
     </div>

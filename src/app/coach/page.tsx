@@ -26,6 +26,14 @@ import {
   Target,
 } from "lucide-react";
 
+interface ContinuationStep {
+  uci: string;
+  sanEs: string;
+  from: Square;
+  to: Square;
+  fenAfter: string;
+}
+
 interface PersonalMistake {
   id: string;
   fen_before: string;
@@ -33,6 +41,7 @@ interface PersonalMistake {
   bad_move_es: string;
   best_move_uci: string;
   best_move_es: string;
+  continuation_json?: string | null;
   opponent_name: string;
   reason: string;
   solved: boolean;
@@ -65,6 +74,17 @@ export default function PersonalCoachPage() {
   const [puzzleSolved, setPuzzleSolved] = useState(false);
   const [puzzleHint, setPuzzleHint] = useState(false);
   const [puzzleWrong, setPuzzleWrong] = useState<string | null>(null);
+  const [revengeContIdx, setRevengeContIdx] = useState<number>(-1);
+
+  const revengeContSteps: ContinuationStep[] = useMemo(() => {
+    if (!activeMistake?.continuation_json) return [];
+    try {
+      const parsed = JSON.parse(activeMistake.continuation_json);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, [activeMistake]);
 
   // Professor Chat state
   const [question, setQuestion] = useState("");
@@ -165,6 +185,7 @@ export default function PersonalCoachPage() {
     setPuzzleSolved(false);
     setPuzzleHint(false);
     setPuzzleWrong(null);
+    setRevengeContIdx(-1);
   };
 
   const handleRevengeMove = async (
@@ -480,12 +501,24 @@ export default function PersonalCoachPage() {
 
               <ChessBoard
                 key={activeMistake.id}
-                fen={puzzleFen}
+                fen={
+                  revengeContIdx >= 0 && revengeContSteps[revengeContIdx]
+                    ? revengeContSteps[revengeContIdx].fenAfter
+                    : puzzleFen
+                }
                 orientation={activeMistake.player_color}
-                interactive={!puzzleSolved}
+                interactive={!puzzleSolved && revengeContIdx < 0}
                 allowedColor={activeMistake.player_color}
+                lastMove={
+                  revengeContIdx >= 0 && revengeContSteps[revengeContIdx]
+                    ? {
+                        from: revengeContSteps[revengeContIdx].from,
+                        to: revengeContSteps[revengeContIdx].to,
+                      }
+                    : null
+                }
                 hintSquares={
-                  puzzleHint
+                  puzzleHint && revengeContIdx < 0
                     ? {
                         from: activeMistake.best_move_uci.slice(0, 2) as Square,
                         to: activeMistake.best_move_uci.slice(2, 4) as Square,
@@ -509,11 +542,34 @@ export default function PersonalCoachPage() {
                   </button>
                 </div>
               ) : (
-                <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border-2 border-emerald-500 p-4 text-center space-y-2.5">
+                <div className="max-w-[440px] mx-auto rounded-2xl bg-emerald-950/90 border-2 border-emerald-500 p-4 text-center space-y-3">
                   <Sparkles className="w-7 h-7 text-emerald-400 mx-auto" />
                   <p className="text-base font-extrabold text-emerald-200">
                     ¡Error superado con {activeMistake.best_move_es}! (+25 XP)
                   </p>
+                  {revengeContSteps.length > 1 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-sky-300">
+                        ▶ Tocá cada jugada para ver por qué {activeMistake.best_move_es} es la mejor:
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-1.5">
+                        {revengeContSteps.map((s, idx) => (
+                          <button
+                            key={`${s.uci}-${idx}`}
+                            type="button"
+                            onClick={() => setRevengeContIdx(idx)}
+                            className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold ${
+                              revengeContIdx === idx
+                                ? "bg-sky-400 text-slate-950"
+                                : "bg-slate-900 text-sky-200 border border-sky-500/40"
+                            }`}
+                          >
+                            {idx + 1}. {s.sanEs}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveMistake(null)}

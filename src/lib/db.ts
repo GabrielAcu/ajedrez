@@ -101,11 +101,17 @@ export async function ensureSchema(): Promise<void> {
       bad_move_es TEXT NOT NULL,
       best_move_uci TEXT NOT NULL,
       best_move_es TEXT NOT NULL,
+      continuation_json TEXT,
       opponent_name TEXT NOT NULL DEFAULT 'Rival',
       reason TEXT NOT NULL,
       solved BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `;
+
+  await sql`
+    ALTER TABLE personal_mistakes
+    ADD COLUMN IF NOT EXISTS continuation_json TEXT
   `;
 
   schemaInitialized = true;

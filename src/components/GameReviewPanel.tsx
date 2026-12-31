@@ -1,17 +1,47 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Chess, Color } from "chess.js";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Chess, Color, Square } from "chess.js";
 import { CoachSeverity } from "@/lib/chess-coach";
 import { countSeverities, ReviewedMove } from "@/lib/game-review";
+import { CoachProfileConfig, DEFAULT_COACH_CONFIG } from "@/lib/positional-coach";
 import { ChessBoard } from "./ChessBoard";
-import { CoachBanner } from "./CoachBanner";
-import { ChevronLeft, ChevronRight, FilterX } from "lucide-react";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FilterX,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Zap,
+} from "lucide-react";
+
+interface ContinuationStep {
+  uci: string;
+  sanEs: string;
+  from: Square;
+  to: Square;
+  fenAfter: string;
+}
+
+interface DeepAnalysis {
+  isBookMove: boolean;
+  openingName: string | null;
+  masterGames: number;
+  evalAfter: number | null;
+  mateAfter: number | null;
+  bestMoveUci: string | null;
+  bestMoveEs: string | null;
+  bestContinuation: ContinuationStep[];
+  playedContinuation: ContinuationStep[];
+}
 
 interface GameReviewPanelProps {
   moves: ReviewedMove[];
   orientation?: Color;
   defaultFilterColor?: Color | "both";
+  coachConfig?: CoachProfileConfig;
   showBoard?: boolean;
 }
 
@@ -75,21 +105,35 @@ const SEVERITY_META: {
 
 const INITIAL_FEN = new Chess().fen();
 
+function formatEval(evalNum: number | null, mate: number | null): string | null {
+  if (mate !== null) return mate > 0 ? `+M${mate}` : `-M${Math.abs(mate)}`;
+  if (evalNum === null) return null;
+  const sign = evalNum > 0 ? "+" : "";
+  return `${sign}${evalNum.toFixed(2)}`;
+}
+
 export function GameReviewPanel({
   moves,
   orientation = "w",
   defaultFilterColor = "both",
+  coachConfig = DEFAULT_COACH_CONFIG,
   showBoard = true,
 }: GameReviewPanelProps) {
   const [colorScope, setColorScope] = useState<Color | "both">(defaultFilterColor);
   const [severityFilter, setSeverityFilter] = useState<CoachSeverity | null>(null);
-  const [selectedPly, setSelectedPly] = useState<number>(
-    moves.length > 0 ? moves.length - 1 : -1
-  );
+  const [selectedPly, setSelectedPly] = useState<number>(moves.length > 0 ? 0 : -1);
+
+  // Unified Stockfish + Lichess Masters analysis cache per ply
+  const analysisCacheRef = useRef<Map<number, DeepAnalysis>>(new Map());
+  const [deepAnalysis, setDeepAnalysis] = useState<DeepAnalysis | null>(null);
+  const [loadingDeep, setLoadingDeep] = useState(false);
+
+  // Interactive Continuation Player state ("best" = Stockfish best line, "punish" = how opponent punishes played move)
+  const [contMode, setContMode] = useState<"none" | "best" | "punish">("none");
+  const [contIdx, setContIdx] = useState(0);
 
   const scopedMoves = useMemo(
-    () =>
-      moves.filter((m) => colorScope === "both" || m.color === colorScope),
+    () => moves.filter((m) => colorScope === "both" || m.color === colorScope),
     [moves, colorScope]
   );
 
@@ -109,12 +153,79 @@ export function GameReviewPanel({
   const activeMove =
     selectedPly >= 0 && selectedPly < moves.length ? moves[selectedPly] : null;
 
+  // Fetch Stockfish + Lichess Masters Book info for the selected move (cached!)
+  useEffect(() => {
+    setContMode("none");
+    setContIdx(0);
+    if (!activeMove) {
+      setDeepAnalysis(null);
+      return;
+    }
+
+    const cached = analysisCacheRef.current.get(activeMove.ply);
+    if (cached) {
+      setDeepAnalysis(cached);
+      setLoadingDeep(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingDeep(true);
+    setDeepAnalysis(null);
+
+    fetch("/api/coach/analyze-position", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fenBefore: activeMove.fenBefore,
+        fenAfter: activeMove.fenAfter,
+        playedUci: `${activeMove.from}${activeMove.to}`,
+        moveNumber: activeMove.moveNumber,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: DeepAnalysis | null) => {
+        if (cancelled || !data) return;
+        analysisCacheRef.current.set(activeMove.ply, data);
+        setDeepAnalysis(data);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDeep(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMove]);
+
+  const activeContSteps =
+    contMode === "best"
+      ? deepAnalysis?.bestContinuation || []
+      : contMode === "punish"
+      ? deepAnalysis?.playedContinuation || []
+      : [];
+
+  const activeContStep =
+    contMode !== "none" && activeContSteps[contIdx] ? activeContSteps[contIdx] : null;
+
+  const displayedFen = activeContStep
+    ? activeContStep.fenAfter
+    : activeMove
+    ? activeMove.fenAfter
+    : INITIAL_FEN;
+
+  const displayedLastMove = activeContStep
+    ? { from: activeContStep.from, to: activeContStep.to }
+    : activeMove
+    ? { from: activeMove.from, to: activeMove.to }
+    : null;
+
   const handleCardClick = (sev: CoachSeverity) => {
     const matching = scopedMoves.filter((m) => m.feedback.severity === sev);
     if (matching.length === 0) return;
 
     if (severityFilter === sev) {
-      // Cycle to next move of this severity
       const currentPos = matching.findIndex((m) => m.ply === selectedPly);
       const next = matching[(currentPos + 1) % matching.length];
       setSelectedPly(next.ply);
@@ -125,6 +236,11 @@ export function GameReviewPanel({
   };
 
   const stepPrev = () => {
+    if (contMode !== "none") {
+      if (contIdx > 0) setContIdx((i) => i - 1);
+      else setContMode("none");
+      return;
+    }
     if (visibleList.length === 0) return;
     if (severityFilter) {
       const idx = visibleList.findIndex((m) => m.ply === selectedPly);
@@ -136,6 +252,11 @@ export function GameReviewPanel({
   };
 
   const stepNext = () => {
+    if (contMode !== "none") {
+      if (contIdx < activeContSteps.length - 1) setContIdx((i) => i + 1);
+      else setContMode("none");
+      return;
+    }
     if (visibleList.length === 0) return;
     if (severityFilter) {
       const idx = visibleList.findIndex((m) => m.ply === selectedPly);
@@ -154,13 +275,200 @@ export function GameReviewPanel({
     );
   }
 
+  const evalLabel = deepAnalysis
+    ? formatEval(deepAnalysis.evalAfter, deepAnalysis.mateAfter)
+    : null;
+
+  const isBook = Boolean(deepAnalysis?.isBookMove);
+
   return (
     <div className="space-y-3.5 max-w-[440px] mx-auto">
-      {/* Scope selector + instructions */}
+      {/* Unified Professor Speech Bubble (Chess.com Review Style!) */}
+      {activeMove && (
+        <div className="flex items-start gap-2.5">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/50 flex items-center justify-center text-2xl shrink-0 mt-0.5">
+            {coachConfig.coach_emoji}
+          </div>
+          <div className="flex-1 rounded-2xl bg-slate-900 border-2 border-slate-700 p-3.5 space-y-1.5 shadow-lg">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {isBook ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-700/80 text-amber-100 border border-amber-500/60">
+                    <BookOpen className="w-3.5 h-3.5" /> Jugada de libro
+                  </span>
+                ) : (
+                  <span
+                    className={`text-xs font-black px-2 py-0.5 rounded-md ${
+                      SEVERITY_META.find((s) => s.key === activeMove.feedback.severity)
+                        ?.pillClass || "bg-slate-700 text-white"
+                    }`}
+                  >
+                    {activeMove.feedback.badge} {activeMove.feedback.label}
+                  </span>
+                )}
+                <span className="font-mono text-sm font-black text-white">
+                  {activeMove.moveNumber}
+                  {activeMove.color === "w" ? "." : "..."} {activeMove.sanEs}
+                </span>
+              </div>
+
+              {evalLabel && (
+                <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-slate-950 border border-slate-700 text-emerald-300">
+                  {evalLabel}
+                </span>
+              )}
+            </div>
+
+            {contMode !== "none" && activeContStep ? (
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase text-sky-300">
+                  {contMode === "best"
+                    ? `▶ Continuación de la mejor jugada (${contIdx + 1}/${activeContSteps.length})`
+                    : `⚡ Cómo te castiga el rival (${contIdx + 1}/${activeContSteps.length})`}
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {activeContSteps.map((s, idx) => (
+                    <button
+                      key={`${s.uci}-${idx}`}
+                      type="button"
+                      onClick={() => setContIdx(idx)}
+                      className={`px-2 py-0.5 rounded-md font-mono text-xs font-bold ${
+                        idx === contIdx
+                          ? "bg-sky-400 text-slate-950"
+                          : "bg-slate-800 text-slate-300"
+                      }`}
+                    >
+                      {s.sanEs}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : isBook ? (
+              <p className="text-sm text-slate-100 leading-snug">
+                <strong>{deepAnalysis?.openingName || "Teoría de aperturas"}</strong> — jugada teórica vista en{" "}
+                <strong className="text-amber-300">
+                  {deepAnalysis?.masterGames.toLocaleString("es-AR")} partidas de maestros
+                </strong>
+                . ¡Muy bien!
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-sm text-slate-100 leading-snug">
+                  {activeMove.feedback.message}
+                </p>
+                {deepAnalysis?.bestMoveEs &&
+                  deepAnalysis.bestMoveUci !== `${activeMove.from}${activeMove.to}` && (
+                    <p className="text-xs font-bold text-sky-300">
+                      💡 Mejor según Stockfish:{" "}
+                      <span className="font-mono text-sm">{deepAnalysis.bestMoveEs}</span>
+                      {deepAnalysis.openingName ? ` · ${deepAnalysis.openingName}` : ""}
+                    </p>
+                  )}
+                {loadingDeep && (
+                  <p className="text-xs text-slate-400">
+                    Consultando Stockfish y libro de maestros...
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Replay Board */}
+      {showBoard && (
+        <>
+          <ChessBoard
+            fen={displayedFen}
+            orientation={orientation}
+            interactive={false}
+            lastMove={displayedLastMove}
+            dangerSquare={
+              contMode === "none" ? activeMove?.feedback.dangerSquare ?? null : null
+            }
+            onMove={() => {}}
+          />
+
+          {/* Continuation Action Bar (Chess.com style: Ver mejor / Ver castigo / Siguiente!) */}
+          <div className="space-y-2">
+            {contMode !== "none" ? (
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={stepPrev}
+                  className="py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white flex items-center justify-center gap-1"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Ant.
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setContMode("none")}
+                  className="py-2.5 rounded-xl bg-amber-500/20 border border-amber-500/50 text-xs font-extrabold text-amber-200 flex items-center justify-center gap-1"
+                >
+                  <RotateCcw className="w-4 h-4" /> Partida
+                </button>
+                <button
+                  type="button"
+                  onClick={stepNext}
+                  className="py-2.5 rounded-xl bg-sky-500 text-slate-950 text-sm font-extrabold flex items-center justify-center gap-1"
+                >
+                  Sig. <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!deepAnalysis?.bestContinuation?.length}
+                    onClick={() => {
+                      setContMode("best");
+                      setContIdx(0);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-sky-500/20 border border-sky-500/50 text-sky-200 disabled:opacity-40 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Play className="w-4 h-4" /> Ver mejor continuación
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!deepAnalysis?.playedContinuation?.length}
+                    onClick={() => {
+                      setContMode("punish");
+                      setContIdx(0);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 disabled:opacity-40 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Zap className="w-4 h-4" /> Ver respuesta rival
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={stepPrev}
+                    className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-extrabold text-slate-100 active:scale-95"
+                  >
+                    <ChevronLeft className="w-5 h-5" /> Anterior
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stepNext}
+                    className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold active:scale-95"
+                  >
+                    Siguiente <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* 6 Clickable Summary Cards */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-            Tocá una categoría para ver las jugadas
+          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-1">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" /> Filtrar jugadas
           </p>
           <div className="flex gap-1 bg-slate-950 p-1 rounded-xl">
             {(
@@ -178,9 +486,7 @@ export function GameReviewPanel({
                   setSeverityFilter(null);
                 }}
                 className={`px-2 py-1 rounded-lg text-xs font-bold transition ${
-                  colorScope === opt.id
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-400"
+                  colorScope === opt.id ? "bg-emerald-600 text-white" : "text-slate-400"
                 }`}
               >
                 {opt.label}
@@ -189,7 +495,6 @@ export function GameReviewPanel({
           </div>
         </div>
 
-        {/* 6 Clickable Summary Cards */}
         <div className="grid grid-cols-3 gap-2 text-center">
           {SEVERITY_META.map((meta) => {
             const count = counts[meta.key];
@@ -219,60 +524,10 @@ export function GameReviewPanel({
             onClick={() => setSeverityFilter(null)}
             className="w-full py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5"
           >
-            <FilterX className="w-4 h-4" /> Mostrar todas las jugadas ({scopedMoves.length})
+            <FilterX className="w-4 h-4" /> Mostrar todas ({scopedMoves.length})
           </button>
         )}
       </div>
-
-      {/* Selected move header + Coach explanation */}
-      {activeMove && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800">
-            <span className="text-sm font-extrabold text-white">
-              Jugada {activeMove.moveNumber} ({activeMove.color === "w" ? "Blancas" : "Negras"}):{" "}
-              <span className="font-mono text-emerald-300">{activeMove.sanEs}</span>
-            </span>
-            <span className="text-xs font-bold text-slate-400">
-              {activeMove.from} → {activeMove.to}
-            </span>
-          </div>
-
-          <CoachBanner feedback={activeMove.feedback} />
-        </div>
-      )}
-
-      {/* Interactive Replay Board */}
-      {showBoard && (
-        <>
-          <ChessBoard
-            fen={activeMove ? activeMove.fenAfter : INITIAL_FEN}
-            orientation={orientation}
-            interactive={false}
-            lastMove={
-              activeMove ? { from: activeMove.from, to: activeMove.to } : null
-            }
-            dangerSquare={activeMove?.feedback.dangerSquare ?? null}
-            onMove={() => {}}
-          />
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={stepPrev}
-              className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-extrabold text-slate-100 active:scale-95"
-            >
-              <ChevronLeft className="w-5 h-5" /> Anterior
-            </button>
-            <button
-              type="button"
-              onClick={stepNext}
-              className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-extrabold text-slate-100 active:scale-95"
-            >
-              Siguiente <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-        </>
-      )}
 
       {/* Clickable Move List */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-2">
@@ -285,6 +540,7 @@ export function GameReviewPanel({
           {visibleList.map((m) => {
             const meta = SEVERITY_META.find((s) => s.key === m.feedback.severity)!;
             const isCurrent = m.ply === selectedPly;
+            const cachedBook = analysisCacheRef.current.get(m.ply)?.isBookMove;
             return (
               <button
                 key={m.ply}
@@ -302,9 +558,11 @@ export function GameReviewPanel({
                 </span>
                 <span>{m.sanEs}</span>
                 <span
-                  className={`text-[11px] font-black px-1.5 py-0.5 rounded-md ${meta.pillClass}`}
+                  className={`text-[11px] font-black px-1.5 py-0.5 rounded-md ${
+                    cachedBook ? "bg-amber-700 text-amber-100" : meta.pillClass
+                  }`}
                 >
-                  {meta.badge}
+                  {cachedBook ? "📖" : meta.badge}
                 </span>
               </button>
             );
