@@ -21,10 +21,12 @@ import {
 } from "@/lib/chess-sounds";
 import {
   analyzeMove,
+  BOT_PROFILES,
   BotLevel,
   CoachFeedback,
   CoachSeverity,
   getBestBotMove,
+  getBotProfile,
 } from "@/lib/chess-coach";
 import {
   addXpAndTouchStreak,
@@ -71,7 +73,7 @@ export default function PlayPracticePage() {
   // Setup vs Fullscreen In-Game
   const [gameStarted, setGameStarted] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
-  const [botLevel, setBotLevel] = useState<BotLevel>("principiante");
+  const [botLevel, setBotLevel] = useState<BotLevel>("elo400");
   const [coachEnabled, setCoachEnabled] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [orientation, setOrientation] = useState<Color>("w");
@@ -120,12 +122,8 @@ export default function PlayPracticePage() {
   const isGameOver = game.isGameOver();
   const turn = game.turn();
 
-  const botTitle =
-    botLevel === "principiante"
-      ? "Bot Fácil"
-      : botLevel === "intermedio"
-      ? "Bot Medio"
-      : "Bot Difícil";
+  const activeBot = getBotProfile(botLevel);
+  const botTitle = `${activeBot.name} (${activeBot.elo} ELO)`;
 
   const statusText = (() => {
     if (game.isCheckmate()) {
@@ -329,7 +327,7 @@ export default function PlayPracticePage() {
 
   const handleHint = () => {
     if (botThinking || isGameOver || pendingBlunder) return;
-    const best = getBestBotMove(fen, "intermedio");
+    const best = getBestBotMove(fen, "elo1450");
     if (best) {
       setHintSquares({ from: best.from, to: best.to });
     }
@@ -428,34 +426,54 @@ export default function PlayPracticePage() {
           </div>
         </div>
 
-        {/* Bot Difficulty */}
+        {/* 5 ELO Bots Selector */}
         {playMode === "bot" && (
           <div className="space-y-2.5">
             <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-              Nivel del Bot
+              Elegí tu rival (5 niveles de ELO)
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "principiante", label: "🌱 Fácil", sub: "Para empezar" },
-                  { id: "intermedio", label: "⚡ Medio", sub: "Táctico" },
-                  { id: "desafio", label: "🔥 Difícil", sub: "Desafío" },
-                ] as { id: BotLevel; label: string; sub: string }[]
-              ).map((lvl) => (
-                <button
-                  key={lvl.id}
-                  type="button"
-                  onClick={() => setBotLevel(lvl.id)}
-                  className={`py-3 px-2 rounded-2xl border-2 text-center transition ${
-                    botLevel === lvl.id
-                      ? "bg-slate-800 text-emerald-300 border-emerald-500"
-                      : "bg-slate-900 text-slate-300 border-slate-800"
-                  }`}
-                >
-                  <p className="text-sm font-extrabold">{lvl.label}</p>
-                  <p className="text-xs text-slate-400 mt-0.5">{lvl.sub}</p>
-                </button>
-              ))}
+            <div className="space-y-2">
+              {BOT_PROFILES.map((bot) => {
+                const selected = botLevel === bot.id;
+                return (
+                  <button
+                    key={bot.id}
+                    type="button"
+                    onClick={() => setBotLevel(bot.id)}
+                    className={`w-full p-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${
+                      selected
+                        ? "bg-slate-800/95 border-emerald-500 text-white"
+                        : "bg-slate-900 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-3xl shrink-0">{bot.emoji}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-base font-extrabold text-white">
+                            {bot.name}
+                          </span>
+                          <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            {bot.elo} ELO
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5 leading-snug">
+                          {bot.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-extrabold px-2.5 py-1 rounded-lg shrink-0 ${
+                        selected
+                          ? "bg-emerald-500 text-slate-950"
+                          : "bg-slate-950 text-slate-400"
+                      }`}
+                    >
+                      {bot.tier}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -530,7 +548,7 @@ export default function PlayPracticePage() {
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="text-lg">♟️</span>
+          <span className="text-lg">{playMode === "bot" ? activeBot.emoji : "👥"}</span>
           <span className="text-base font-extrabold text-white">
             {playMode === "bot" ? botTitle : "2 Jugadores"}
           </span>
@@ -577,7 +595,7 @@ export default function PlayPracticePage() {
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-xl">
-                  {playMode === "bot" ? "🤖" : "⬛"}
+                  {playMode === "bot" ? activeBot.emoji : "⬛"}
                 </div>
                 <div>
                   <p className="text-sm font-extrabold text-white leading-tight">

@@ -122,7 +122,7 @@ export default function HomePage() {
               Practicar con el Coach
             </h2>
             <p className="text-sm text-emerald-50/90 leading-relaxed">
-              Jugá contra el Bot (3 niveles) o de a 2 en este celu. Clasifica tus jugadas de Pésimo a Brillante.
+              Jugá contra 5 Bots (de 400 a 1800 ELO) o de a 2 en este celu. Clasifica tus jugadas de Pésimo a Brillante.
             </p>
           </div>
           <div className="w-13 h-13 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">

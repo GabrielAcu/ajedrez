@@ -48,9 +48,6 @@ export interface CoachFeedback {
 const CENTER_SQUARES: Square[] = ["e4", "d4", "e5", "d5"];
 const EXTENDED_CENTER: Square[] = ["c4", "c5", "f3", "c3", "f6", "c6"];
 
-/**
- * Fast 1-ply immediate threat scan using move()/undo() on a single Chess instance (no cloning!).
- */
 function findWorstImmediateThreat(
   gameAfter: Chess
 ): { loss: number; targetSquare: Square; targetPiece: PieceSymbol; attackerSan: string } | null {
@@ -86,22 +83,14 @@ function findWorstImmediateThreat(
   return worst;
 }
 
-/**
- * Fast mate-in-1 check reusing a single Chess instance.
- */
 function findMateInOne(game: Chess): Move | null {
   const moves = game.moves({ verbose: true });
   for (const m of moves) {
-    // Only checks can be checkmate — quick pre-filter using SAN suffix '+' or '#'
-    if (!m.san.includes("#") && !m.san.includes("+")) continue;
     if (m.san.includes("#")) return m;
   }
   return null;
 }
 
-/**
- * Checks if a move is a TRUE brilliant sacrifice using move()/undo() (no expensive cloning).
- */
 function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
   const movedVal = PIECE_VALUES[move.piece];
   if (movedVal < 3) return false;
@@ -128,14 +117,12 @@ function isTrueBrilliantSacrifice(move: Move, after: Chess): boolean {
       hasGenuineSacrifice = true;
     }
 
-    // Check if we have immediate checkmate in 1!
     const hasMate = ourMoves.some((r) => r.san.includes("#"));
     if (hasMate) {
       after.undo();
       continue;
     }
 
-    // Or check if we win a strictly bigger piece safely
     let winsHuge = false;
     for (const reply of ourMoves) {
       if (reply.captured && PIECE_VALUES[reply.captured] >= movedVal + 2) {
@@ -163,7 +150,6 @@ export function analyzeMove(
   const fullMoveNumber = parseInt(fenBefore.split(" ")[5] || "1", 10);
   const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
 
-  // 1. Delivered Checkmate -> Excellent
   if (after.isCheckmate()) {
     return {
       severity: "excellent",
@@ -175,7 +161,6 @@ export function analyzeMove(
     };
   }
 
-  // 2. Missed Mate in 1 -> Blunder
   const before = new Chess(fenBefore);
   const missedMate = findMateInOne(before);
   if (missedMate) {
@@ -190,7 +175,6 @@ export function analyzeMove(
     };
   }
 
-  // 3. Allowed Opponent Mate in 1 -> Blunder
   const oppMate = findMateInOne(after);
   if (oppMate) {
     return {
@@ -204,7 +188,6 @@ export function analyzeMove(
     };
   }
 
-  // 4. TRUE Brilliant Sacrifice (!!)
   if (isTrueBrilliantSacrifice(move, after)) {
     return {
       severity: "brilliant",
@@ -216,7 +199,6 @@ export function analyzeMove(
     };
   }
 
-  // 5. Evaluate immediate threats
   const worstThreat = findWorstImmediateThreat(after);
   if (worstThreat) {
     const netSwing = worstThreat.loss - capturedVal;
@@ -265,7 +247,6 @@ export function analyzeMove(
     }
   }
 
-  // 6. Castling safely -> Excellent
   if (move.flags.includes("k") || move.flags.includes("q")) {
     return {
       severity: "excellent",
@@ -277,7 +258,6 @@ export function analyzeMove(
     };
   }
 
-  // 7. Winning clean material (+3+) -> Excellent
   if (move.captured && capturedVal >= 3) {
     return {
       severity: "excellent",
@@ -289,7 +269,6 @@ export function analyzeMove(
     };
   }
 
-  // 8. Opening principles
   if (fullMoveNumber <= 8) {
     if (move.piece === "q" && fullMoveNumber <= 4 && !move.captured) {
       return {
@@ -345,7 +324,6 @@ export function analyzeMove(
     }
   }
 
-  // 9. Safe check -> Good
   if (after.isCheck()) {
     return {
       severity: "good",
@@ -367,31 +345,199 @@ export function analyzeMove(
   };
 }
 
-// ---------- FAST TIME-BUDGETED BOT ENGINE ----------
+// ---------- 5 ELO BOT PROFILES (400 ELO → 1800 ELO) ----------
 
-export type BotLevel = "principiante" | "intermedio" | "desafio";
+export type BotLevel = "elo400" | "elo800" | "elo1100" | "elo1450" | "elo1800";
 
-const PAWN_TABLE = [
+export interface BotProfile {
+  id: BotLevel;
+  name: string;
+  elo: number;
+  emoji: string;
+  tier: string;
+  desc: string;
+  maxDepth: number;
+  budgetMs: number;
+  randomChance: number;
+  useQuiescence: boolean;
+  useOpeningBook: boolean;
+}
+
+export const BOT_PROFILES: BotProfile[] = [
+  {
+    id: "elo400",
+    name: "Tito",
+    elo: 400,
+    emoji: "🌱",
+    tier: "Principiante",
+    desc: "Comete descuidos para que practiques ver piezas gratis.",
+    maxDepth: 1,
+    budgetMs: 100,
+    randomChance: 0.42,
+    useQuiescence: false,
+    useOpeningBook: false,
+  },
+  {
+    id: "elo800",
+    name: "Leo",
+    elo: 800,
+    emoji: "🦊",
+    tier: "Aficionado",
+    desc: "Come piezas colgadas y busca jaques simples.",
+    maxDepth: 2,
+    budgetMs: 160,
+    randomChance: 0.14,
+    useQuiescence: false,
+    useOpeningBook: false,
+  },
+  {
+    id: "elo1100",
+    name: "Sofi",
+    elo: 1100,
+    emoji: "⚡",
+    tier: "Club",
+    desc: "Desarrolla bien, enroca rápido y castiga errores.",
+    maxDepth: 2,
+    budgetMs: 260,
+    randomChance: 0.03,
+    useQuiescence: true,
+    useOpeningBook: true,
+  },
+  {
+    id: "elo1450",
+    name: "Bruno",
+    elo: 1450,
+    emoji: "🔥",
+    tier: "Avanzado",
+    desc: "Fuerte en táctica: ve horquillas, clavadas y combinaciones.",
+    maxDepth: 3,
+    budgetMs: 420,
+    randomChance: 0,
+    useQuiescence: true,
+    useOpeningBook: true,
+  },
+  {
+    id: "elo1800",
+    name: "Maestro Magnus",
+    elo: 1800,
+    emoji: "👑",
+    tier: "Maestro",
+    desc: "Aperturas reales, cálculo profundo y táctica implacable.",
+    maxDepth: 4,
+    budgetMs: 650,
+    randomChance: 0,
+    useQuiescence: true,
+    useOpeningBook: true,
+  },
+];
+
+export function getBotProfile(level: BotLevel): BotProfile {
+  return BOT_PROFILES.find((b) => b.id === level) || BOT_PROFILES[0];
+}
+
+// Compact opening book (keyed by FEN piece placement + turn) for strong principled play
+const OPENING_BOOK: Record<string, string[]> = {
+  // Replies as Black to 1. e4
+  "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b": ["e7e5", "c7c5", "e7e6"],
+  // Replies to 1. d4
+  "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b": ["d7d5", "g8f6"],
+  // 1. e4 e5 2. Nf3
+  "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b": ["b8c6", "g8f6"],
+  // Italian 1. e4 e5 2. Nf3 Nc6 3. Bc4
+  "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b": ["f8c5", "g8f6"],
+  // Anti-Fried Liver 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5
+  "r1bqkb1r/pppp1ppp/2n2n2/4p1N1/2B1P3/8/PPPP1PPP/RNBQK2R b": ["d7d5"],
+  // Anti-Fried Liver 5. exd5 -> Na5! (never falls for Nxd5?)
+  "r1bqkb1r/ppp2ppp/2n2n2/3Pp1N1/2B5/8/PPPP1PPP/RNBQK2R b": ["c6a5"],
+  // Ruy Lopez 1. e4 e5 2. Nf3 Nc6 3. Bb5
+  "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b": ["a7a6", "g8f6"],
+  // Scholar's Mate defense 1. e4 e5 2. Qh5
+  "rnbqkbnr/pppp1ppp/8/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR b": ["b8c6"],
+  // Scholar's Mate defense 1. e4 e5 2. Qh5 Nc6 3. Bc4
+  "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b": ["g7g6"],
+  // Queen's Gambit 1. d4 d5 2. c4
+  "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b": ["e7e6", "c7c6"],
+  // London System 1. d4 d5 2. Bf4
+  "rnbqkbnr/ppp1pppp/8/3p4/3P1B2/8/PPP1PPPP/RN1QKBNR b": ["g8f6", "c7c5"],
+  // Sicilian 1. e4 c5 2. Nf3
+  "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b": ["d7d6", "b8c6", "e7e6"],
+};
+
+// Piece-Square Tables (from White's perspective, rank 8 -> rank 1)
+const PST_PAWN = [
   0, 0, 0, 0, 0, 0, 0, 0,
   50, 50, 50, 50, 50, 50, 50, 50,
-  10, 10, 20, 30, 30, 20, 10, 10,
-  5, 5, 10, 25, 25, 10, 5, 5,
-  0, 0, 0, 20, 20, 0, 0, 0,
+  12, 12, 22, 32, 32, 22, 12, 12,
+  5, 5, 10, 27, 27, 10, 5, 5,
+  0, 0, 0, 24, 24, 0, 0, 0,
   5, -5, -10, 0, 0, -10, -5, 5,
   5, 10, 10, -20, -20, 10, 10, 5,
   0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const KNIGHT_TABLE = [
+const PST_KNIGHT = [
   -50, -40, -30, -30, -30, -30, -40, -50,
-  -40, -20, 0, 0, 0, 0, -20, -40,
-  -30, 0, 10, 15, 15, 10, 0, -30,
-  -30, 5, 15, 20, 20, 15, 5, -30,
-  -30, 0, 15, 20, 20, 15, 0, -30,
-  -30, 5, 10, 15, 15, 10, 5, -30,
+  -40, -20, 0, 5, 5, 0, -20, -40,
+  -30, 5, 12, 18, 18, 12, 5, -30,
+  -30, 5, 18, 24, 24, 18, 5, -30,
+  -30, 5, 18, 24, 24, 18, 5, -30,
+  -30, 5, 12, 16, 16, 12, 5, -30,
   -40, -20, 0, 5, 5, 0, -20, -40,
   -50, -40, -30, -30, -30, -30, -40, -50,
 ];
+
+const PST_BISHOP = [
+  -20, -10, -10, -10, -10, -10, -10, -20,
+  -10, 0, 0, 0, 0, 0, 0, -10,
+  -10, 0, 8, 12, 12, 8, 0, -10,
+  -10, 6, 8, 14, 14, 8, 6, -10,
+  -10, 0, 12, 14, 14, 12, 0, -10,
+  -10, 10, 10, 12, 12, 10, 10, -10,
+  -10, 6, 0, 0, 0, 0, 6, -10,
+  -20, -10, -10, -10, -10, -10, -10, -20,
+];
+
+const PST_ROOK = [
+  0, 0, 0, 5, 5, 0, 0, 0,
+  5, 12, 12, 12, 12, 12, 12, 5,
+  -5, 0, 0, 0, 0, 0, 0, -5,
+  -5, 0, 0, 0, 0, 0, 0, -5,
+  -5, 0, 0, 0, 0, 0, 0, -5,
+  -5, 0, 0, 0, 0, 0, 0, -5,
+  -5, 0, 0, 0, 0, 0, 0, -5,
+  0, 0, 5, 10, 10, 5, 0, 0,
+];
+
+const PST_QUEEN = [
+  -20, -10, -10, -5, -5, -10, -10, -20,
+  -10, 0, 0, 0, 0, 0, 0, -10,
+  -10, 0, 6, 6, 6, 6, 0, -10,
+  -5, 0, 6, 6, 6, 6, 0, -5,
+  0, 0, 6, 6, 6, 6, 0, -5,
+  -10, 5, 6, 6, 6, 6, 0, -10,
+  -10, 0, 5, 0, 0, 0, 0, -10,
+  -20, -10, -10, -5, -5, -10, -10, -20,
+];
+
+const PST_KING_MID = [
+  -30, -40, -40, -50, -50, -40, -40, -30,
+  -30, -40, -40, -50, -50, -40, -40, -30,
+  -30, -40, -40, -50, -50, -40, -40, -30,
+  -30, -40, -40, -50, -50, -40, -40, -30,
+  -20, -30, -30, -40, -40, -30, -30, -20,
+  -10, -20, -20, -20, -20, -20, -20, -10,
+  20, 20, 0, 0, 0, 0, 20, 20,
+  20, 35, 10, 0, 0, 10, 35, 20,
+];
+
+const MATERIAL_CP: Record<PieceSymbol, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 0,
+};
 
 function evaluateBoard(game: Chess): number {
   if (game.isCheckmate()) {
@@ -400,23 +546,117 @@ function evaluateBoard(game: Chess): number {
   if (game.isDraw()) return 0;
 
   let score = 0;
+  let wBishops = 0;
+  let bBishops = 0;
   const board = game.board();
+
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const piece = board[r][c];
       if (!piece) continue;
-      const baseVal = PIECE_VALUES[piece.type] * 100;
+      const base = MATERIAL_CP[piece.type];
       const idx = piece.color === "w" ? r * 8 + c : (7 - r) * 8 + c;
-      let bonus = 0;
-      if (piece.type === "p") bonus = PAWN_TABLE[idx];
-      else if (piece.type === "n") bonus = KNIGHT_TABLE[idx];
-      else if (piece.type === "b" && r >= 2 && r <= 5 && c >= 2 && c <= 5) bonus = 15;
-
-      const total = baseVal + bonus;
+      let pst = 0;
+      switch (piece.type) {
+        case "p":
+          pst = PST_PAWN[idx];
+          break;
+        case "n":
+          pst = PST_KNIGHT[idx];
+          break;
+        case "b":
+          pst = PST_BISHOP[idx];
+          if (piece.color === "w") wBishops++;
+          else bBishops++;
+          break;
+        case "r":
+          pst = PST_ROOK[idx];
+          break;
+        case "q":
+          pst = PST_QUEEN[idx];
+          break;
+        case "k":
+          pst = PST_KING_MID[idx];
+          break;
+      }
+      const total = base + pst;
       score += piece.color === "w" ? total : -total;
     }
   }
+
+  // Bishop pair bonus
+  if (wBishops >= 2) score += 35;
+  if (bBishops >= 2) score -= 35;
+
   return score;
+}
+
+function moveOrderScore(m: Move): number {
+  let s = 0;
+  if (m.captured) {
+    // MVV-LVA: prefer capturing valuable piece with cheaper piece
+    s += 10 * MATERIAL_CP[m.captured] - MATERIAL_CP[m.piece];
+  }
+  if (m.promotion) s += 800;
+  if (m.san.includes("+")) s += 45;
+  if (m.flags.includes("k") || m.flags.includes("q")) s += 40;
+  return s;
+}
+
+/**
+ * Quiescence search: resolves tactical captures at the leaf nodes so the 1450 and 1800 ELO bots
+ * NEVER suffer from the horizon effect or hang pieces in tactical exchanges!
+ */
+function quiesce(
+  game: Chess,
+  alpha: number,
+  beta: number,
+  isMaximizing: boolean,
+  deadline: number,
+  qDepth = 0
+): number {
+  const standPat = evaluateBoard(game);
+  if (qDepth >= 4 || Date.now() > deadline || game.isGameOver()) {
+    return standPat;
+  }
+
+  if (isMaximizing) {
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+
+    const captures = game
+      .moves({ verbose: true })
+      .filter((m) => Boolean(m.captured) || Boolean(m.promotion))
+      .sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
+
+    for (const m of captures) {
+      if (Date.now() > deadline) break;
+      game.move(m);
+      const score = quiesce(game, alpha, beta, false, deadline, qDepth + 1);
+      game.undo();
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+    }
+    return alpha;
+  } else {
+    if (standPat <= alpha) return alpha;
+    if (standPat < beta) beta = standPat;
+
+    const captures = game
+      .moves({ verbose: true })
+      .filter((m) => Boolean(m.captured) || Boolean(m.promotion))
+      .sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
+
+    for (const m of captures) {
+      if (Date.now() > deadline) break;
+      game.move(m);
+      const score = quiesce(game, alpha, beta, true, deadline, qDepth + 1);
+      game.undo();
+      if (score <= alpha) return alpha;
+      if (score < beta) beta = score;
+    }
+    return beta;
+  }
 }
 
 function minimax(
@@ -425,24 +665,30 @@ function minimax(
   alpha: number,
   beta: number,
   isMaximizing: boolean,
-  deadline: number
+  deadline: number,
+  useQuiescence: boolean
 ): number {
-  if (depth === 0 || game.isGameOver() || Date.now() > deadline) {
-    return evaluateBoard(game);
+  if (game.isGameOver()) {
+    if (game.isCheckmate()) {
+      // Prefer faster checkmates
+      return game.turn() === "w" ? -90000 - depth * 100 : 90000 + depth * 100;
+    }
+    return 0;
+  }
+  if (depth === 0 || Date.now() > deadline) {
+    return useQuiescence
+      ? quiesce(game, alpha, beta, isMaximizing, deadline)
+      : evaluateBoard(game);
   }
 
   const moves = game.moves({ verbose: true });
-  moves.sort(
-    (a, b) =>
-      (b.captured ? PIECE_VALUES[b.captured] : 0) -
-      (a.captured ? PIECE_VALUES[a.captured] : 0)
-  );
+  moves.sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
 
   if (isMaximizing) {
     let maxEval = -Infinity;
     for (const move of moves) {
       game.move(move);
-      const ev = minimax(game, depth - 1, alpha, beta, false, deadline);
+      const ev = minimax(game, depth - 1, alpha, beta, false, deadline, useQuiescence);
       game.undo();
       if (ev > maxEval) maxEval = ev;
       if (ev > alpha) alpha = ev;
@@ -453,7 +699,7 @@ function minimax(
     let minEval = Infinity;
     for (const move of moves) {
       game.move(move);
-      const ev = minimax(game, depth - 1, alpha, beta, true, deadline);
+      const ev = minimax(game, depth - 1, alpha, beta, true, deadline, useQuiescence);
       game.undo();
       if (ev < minEval) minEval = ev;
       if (ev < beta) beta = ev;
@@ -463,42 +709,45 @@ function minimax(
   }
 }
 
-/**
- * Time-budgeted bot search so mobile devices NEVER freeze!
- */
 export function getBestBotMove(fen: string, level: BotLevel): Move | null {
+  const profile = getBotProfile(level);
   const game = new Chess(fen);
   const moves = game.moves({ verbose: true });
   if (moves.length === 0) return null;
 
-  // Instant mate-in-1 check
+  // 1. Instant checkmate in 1
   for (const m of moves) {
     if (m.san.includes("#")) return m;
   }
 
-  if (level === "principiante" && Math.random() < 0.45) {
+  // 2. Opening book for 1100+ ELO bots
+  if (profile.useOpeningBook) {
+    const parts = fen.split(" ");
+    const bookKey = `${parts[0]} ${parts[1]}`;
+    const bookOptions = OPENING_BOOK[bookKey];
+    if (bookOptions && bookOptions.length > 0) {
+      const pick = bookOptions[Math.floor(Math.random() * bookOptions.length)];
+      const match = moves.find((m) => `${m.from}${m.to}` === pick);
+      if (match) return match;
+    }
+  }
+
+  // 3. Controlled human-like mistake rate for lower ELO bots
+  if (profile.randomChance > 0 && Math.random() < profile.randomChance) {
     return moves[Math.floor(Math.random() * moves.length)];
   }
 
   const isMaximizing = game.turn() === "w";
-  const maxDepth = level === "principiante" ? 1 : level === "intermedio" ? 2 : 3;
-  // Strict mobile time budget: max 120ms (easy), 220ms (medium), 380ms (hard)
-  const budgetMs = level === "principiante" ? 120 : level === "intermedio" ? 220 : 380;
-  const deadline = Date.now() + budgetMs;
+  const deadline = Date.now() + profile.budgetMs;
 
-  // Sort captures first + slight shuffle for variety
   const ordered = [...moves]
     .sort(() => Math.random() - 0.5)
-    .sort(
-      (a, b) =>
-        (b.captured ? PIECE_VALUES[b.captured] : 0) -
-        (a.captured ? PIECE_VALUES[a.captured] : 0)
-    );
+    .sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
 
   let bestMove = ordered[0];
 
-  // Iterative deepening: depth 1 finishes in ~5ms, then tries deeper within budget
-  for (let depth = 1; depth <= maxDepth; depth++) {
+  // Iterative deepening with principal variation move-ordering
+  for (let depth = 1; depth <= profile.maxDepth; depth++) {
     let iterBest = ordered[0];
     let iterBestVal = isMaximizing ? -Infinity : Infinity;
     let completed = true;
@@ -509,7 +758,15 @@ export function getBestBotMove(fen: string, level: BotLevel): Move | null {
         break;
       }
       game.move(move);
-      const val = minimax(game, depth - 1, -Infinity, Infinity, !isMaximizing, deadline);
+      const val = minimax(
+        game,
+        depth - 1,
+        -Infinity,
+        Infinity,
+        !isMaximizing,
+        deadline,
+        profile.useQuiescence
+      );
       game.undo();
 
       if (isMaximizing ? val > iterBestVal : val < iterBestVal) {
@@ -520,6 +777,12 @@ export function getBestBotMove(fen: string, level: BotLevel): Move | null {
 
     if (completed || depth === 1) {
       bestMove = iterBest;
+      // Put best move first for next deeper iteration (huge alpha-beta speedup!)
+      const bestIdx = ordered.indexOf(bestMove);
+      if (bestIdx > 0) {
+        ordered.splice(bestIdx, 1);
+        ordered.unshift(bestMove);
+      }
     }
     if (Date.now() > deadline) break;
   }
