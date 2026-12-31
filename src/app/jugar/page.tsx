@@ -97,6 +97,8 @@ export default function PlayPracticePage() {
   const [gameStarted, setGameStarted] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("elo400");
+  const [chosenColor, setChosenColor] = useState<"w" | "b" | "random">("w");
+  const [playerColor, setPlayerColor] = useState<Color>("w");
   const [timeControlId, setTimeControlId] = useState<string>("10+5");
   const [coachEnabled, setCoachEnabled] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
@@ -178,9 +180,9 @@ export default function PlayPracticePage() {
 
   const statusText = (() => {
     if (timeoutWinner) {
-      return timeoutWinner === "w"
-        ? "⏱️ ¡Ganaron Blancas por tiempo!"
-        : "⏱️ ¡Se acabó tu tiempo! Ganaron Negras";
+      return timeoutWinner === playerColor
+        ? "⏱️ ¡Ganaste por tiempo! 🏆"
+        : "⏱️ ¡Se acabó tu tiempo!";
     }
     if (game.isCheckmate()) {
       const winner = turn === "w" ? "Negras" : "Blancas";
@@ -223,7 +225,7 @@ export default function PlayPracticePage() {
             body: JSON.stringify({
               source,
               opponentName,
-              playerColor: "w",
+              playerColor,
               result,
               resultReason,
               pgn,
@@ -244,7 +246,7 @@ export default function PlayPracticePage() {
         source,
         opponentName,
         opponentEmoji: source === "bot" ? "🤖" : "👥",
-        playerColor: "w",
+        playerColor,
         result,
         resultReason,
         pgn,
@@ -255,7 +257,7 @@ export default function PlayPracticePage() {
       setSavedGameId(finalId);
       return finalId;
     },
-    [botTitle, playMode, profile, savedGameId]
+    [botTitle, playMode, playerColor, profile, savedGameId]
   );
 
   // Auto-save ONCE when finished
@@ -266,13 +268,14 @@ export default function PlayPracticePage() {
     let reason = "draw";
     if (timeoutWinner) {
       reason = "timeout";
-      result = timeoutWinner === "w" ? "win" : "loss";
+      result = timeoutWinner === playerColor ? "win" : "loss";
     } else if (g.isCheckmate()) {
       reason = "checkmate";
-      result = g.turn() === "b" ? "win" : "loss";
+      const winnerColor: Color = g.turn() === "w" ? "b" : "w";
+      result = winnerColor === playerColor ? "win" : "loss";
     }
     persistCurrentGame(historySans, result, reason);
-  }, [isGameOver, timeoutWinner, historySans, fen, persistCurrentGame]);
+  }, [isGameOver, timeoutWinner, playerColor, historySans, fen, persistCurrentGame]);
 
   const triggerBotMove = useCallback((currentFen: string, level: BotLevel) => {
     const checkGame = new Chess(currentFen);
@@ -388,7 +391,7 @@ export default function PlayPracticePage() {
       }
 
       if (sim.isCheckmate()) {
-        const playerWon = playMode === "bot" && move.color === "w";
+        const playerWon = playMode === "bot" && move.color === playerColor;
         const prog = loadLocalProgress();
         prog.gamesPlayed += 1;
         if (playerWon) prog.gamesWon += 1;
@@ -400,11 +403,21 @@ export default function PlayPracticePage() {
 
       if (sim.isDraw()) return;
 
-      if (playMode === "bot" && sim.turn() === "b" && !sim.isGameOver()) {
+      if (playMode === "bot" && sim.turn() !== playerColor && !sim.isGameOver()) {
         triggerBotMove(nextFen, botLevel);
       }
     },
-    [fen, coachEnabled, playMode, botLevel, triggerBotMove, recordMistake, addCloudXp]
+    [
+      fen,
+      coachEnabled,
+      playMode,
+      playerColor,
+      botLevel,
+      activeTc.incrementSec,
+      triggerBotMove,
+      recordMistake,
+      addCloudXp,
+    ]
   );
 
   const handlePlayerMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
@@ -439,8 +452,12 @@ export default function PlayPracticePage() {
     setPendingBlunder(null);
     setHintSquares(null);
 
-    if (historyFens.length <= 1) return;
-    const stepsBack = playMode === "bot" && historyFens.length >= 3 && turn === "w" ? 2 : 1;
+    const minPlies = playMode === "bot" && playerColor === "b" ? 2 : 1;
+    if (historyFens.length <= minPlies) return;
+    const stepsBack =
+      playMode === "bot" && historyFens.length >= minPlies + 2 && turn === playerColor
+        ? 2
+        : 1;
     const nextHistory = historyFens.slice(0, historyFens.length - stepsBack);
     setHistoryFens(nextHistory);
     setHistorySans((prev) => prev.slice(0, Math.max(0, prev.length - stepsBack)));
@@ -449,7 +466,7 @@ export default function PlayPracticePage() {
     setFeedback(null);
   };
 
-  const handleReset = (backToSetup = false) => {
+  const handleReset = (backToSetup = false, startNewWithSetup = false) => {
     if (botTimeoutRef.current) clearTimeout(botTimeoutRef.current);
     setBotThinking(false);
     setPendingBlunder(null);
@@ -472,7 +489,29 @@ export default function PlayPracticePage() {
     const initMs = activeTc.minutes * 60 * 1000;
     setWhiteMs(initMs);
     setBlackMs(initMs);
-    if (backToSetup) setGameStarted(false);
+
+    if (backToSetup) {
+      setGameStarted(false);
+      return;
+    }
+
+    const nextColor: Color =
+      playMode === "local2p"
+        ? "w"
+        : startNewWithSetup
+        ? chosenColor === "random"
+          ? Math.random() < 0.5
+            ? "w"
+            : "b"
+          : chosenColor
+        : playerColor;
+
+    setPlayerColor(nextColor);
+    setOrientation(nextColor);
+
+    if (playMode === "bot" && nextColor === "b") {
+      triggerBotMove(initial, botLevel);
+    }
   };
 
   // ===================== PHASE 1: CLEAN SETUP SCREEN =====================
@@ -582,6 +621,37 @@ export default function PlayPracticePage() {
           </div>
         )}
 
+        {/* Color Selector when playing vs Bot */}
+        {playMode === "bot" && (
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Elegí tus piezas
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "w", label: "⬜ Blancas" },
+                  { id: "random", label: "🎲 Azar" },
+                  { id: "b", label: "⬛ Negras" },
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setChosenColor(c.id)}
+                  className={`py-2.5 px-2 rounded-xl border-2 text-sm font-extrabold transition ${
+                    chosenColor === c.id
+                      ? "bg-emerald-600/25 border-emerald-400 text-white"
+                      : "bg-slate-900 border-slate-800 text-slate-300"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Tournament Time Control Selector */}
         <div className="space-y-2">
           <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -645,7 +715,7 @@ export default function PlayPracticePage() {
         <button
           type="button"
           onClick={() => {
-            handleReset(false);
+            handleReset(false, true);
             setGameStarted(true);
           }}
           className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/50 transition"
@@ -761,7 +831,7 @@ export default function PlayPracticePage() {
           orientation={orientation}
           edgeToEdge
           interactive={!botThinking && !isGameOver && !pendingBlunder}
-          allowedColor={playMode === "bot" ? "w" : "both"}
+          allowedColor={playMode === "bot" ? playerColor : "both"}
           lastMove={lastMove}
           hintSquares={hintSquares}
           dangerSquare={pendingBlunder?.feedback.dangerSquare ?? feedback?.dangerSquare ?? null}
@@ -1017,7 +1087,7 @@ export default function PlayPracticePage() {
           <GameReviewPanel
             moves={reviewedMoves}
             orientation={orientation}
-            defaultFilterColor={playMode === "bot" ? "w" : "both"}
+            defaultFilterColor={playMode === "bot" ? playerColor : "both"}
           />
         </div>
       )}
