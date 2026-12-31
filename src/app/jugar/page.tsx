@@ -219,23 +219,56 @@ export default function PlayPracticePage() {
     const checkGame = new Chess(currentFen);
     if (checkGame.isGameOver()) return;
     setBotThinking(true);
+
+    const applyBotResult = (from: Square, to: Square, promotion?: PieceSymbol) => {
+      const next = new Chess(currentFen);
+      const mv = next.move({ from, to, promotion: promotion || "q" });
+      if (!mv) return;
+      const nextFen = next.fen();
+      playChessMoveSound({
+        captured: Boolean(mv.captured),
+        isCheck: next.isCheck(),
+        isCheckmate: next.isCheckmate(),
+        isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
+      });
+      setFen(nextFen);
+      setHistoryFens((prev) => [...prev, nextFen]);
+      setHistorySans((prev) => [...prev, mv.san]);
+      setLastMove({ from: mv.from, to: mv.to });
+      setHintSquares(null);
+    };
+
+    // Real Stockfish engine for 1100, 1450 and 1800 ELO Bots!
+    if (level === "elo1100" || level === "elo1450" || level === "elo1800") {
+      fetch("/api/bot/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fen: currentFen, level }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.from && data?.to) {
+            applyBotResult(data.from as Square, data.to as Square, data.promotion);
+          } else {
+            const best = getBestBotMove(currentFen, level);
+            if (best) applyBotResult(best.from, best.to, best.promotion);
+          }
+        })
+        .catch(() => {
+          const best = getBestBotMove(currentFen, level);
+          if (best) applyBotResult(best.from, best.to, best.promotion);
+        })
+        .finally(() => {
+          setBotThinking(false);
+        });
+      return;
+    }
+
+    // Fast local engine for 400 and 800 ELO Bots
     botTimeoutRef.current = setTimeout(() => {
       const best = getBestBotMove(currentFen, level);
       if (best) {
-        const next = new Chess(currentFen);
-        const mv = next.move(best);
-        const nextFen = next.fen();
-        playChessMoveSound({
-          captured: Boolean(mv.captured),
-          isCheck: next.isCheck(),
-          isCheckmate: next.isCheckmate(),
-          isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
-        });
-        setFen(nextFen);
-        setHistoryFens((prev) => [...prev, nextFen]);
-        setHistorySans((prev) => [...prev, mv.san]);
-        setLastMove({ from: best.from, to: best.to });
-        setHintSquares(null);
+        applyBotResult(best.from, best.to, best.promotion);
       }
       setBotThinking(false);
     }, 150);

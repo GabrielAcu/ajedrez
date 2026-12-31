@@ -740,7 +740,21 @@ export function getBestBotMove(fen: string, level: BotLevel): Move | null {
   const isMaximizing = game.turn() === "w";
   const deadline = Date.now() + profile.budgetMs;
 
-  const ordered = [...moves]
+  // For 800+ ELO, filter out any move that allows an immediate Mate in 1!
+  let candidateMoves = moves;
+  if (profile.elo >= 800) {
+    const safeMoves = moves.filter((m) => {
+      game.move(m);
+      const oppHasMate = game.moves({ verbose: true }).some((r) => r.san.includes("#"));
+      game.undo();
+      return !oppHasMate;
+    });
+    if (safeMoves.length > 0) {
+      candidateMoves = safeMoves;
+    }
+  }
+
+  const ordered = [...candidateMoves]
     .sort(() => Math.random() - 0.5)
     .sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
 
