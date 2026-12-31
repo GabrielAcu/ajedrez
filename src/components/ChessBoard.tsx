@@ -12,6 +12,7 @@ export interface ChessBoardProps {
   lastMove?: { from: Square; to: Square } | null;
   dangerSquare?: Square | null;
   hintSquares?: { from?: Square; to?: Square } | null;
+  edgeToEdge?: boolean;
   onMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
 }
 
@@ -26,6 +27,7 @@ export function ChessBoard({
   lastMove = null,
   dangerSquare = null,
   hintSquares = null,
+  edgeToEdge = false,
   onMove,
 }: ChessBoardProps) {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
@@ -112,8 +114,16 @@ export function ChessBoard({
   }
 
   return (
-    <div className="relative w-full max-w-[440px] mx-auto select-none touch-manipulation">
-      <div className="grid grid-cols-8 aspect-square w-full rounded-xl overflow-hidden shadow-2xl border-2 border-slate-700/80">
+    <div
+      className={`relative w-full mx-auto select-none touch-manipulation ${
+        edgeToEdge ? "max-w-[520px]" : "max-w-[440px]"
+      }`}
+    >
+      <div
+        className={`grid grid-cols-8 aspect-square w-full overflow-hidden shadow-2xl ${
+          edgeToEdge ? "rounded-none sm:rounded-xl" : "rounded-xl border-2 border-slate-700/80"
+        }`}
+      >
         {displayedRanks.map((rank, rIdx) =>
           displayedFiles.map((file, fIdx) => {
             const sq = `${file}${rank}` as Square;

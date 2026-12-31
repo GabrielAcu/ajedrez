@@ -11,11 +11,25 @@ import { CoachBanner } from "@/components/CoachBanner";
 import { NotationSheet } from "@/components/NotationSheet";
 import { analyzeMove, CoachFeedback } from "@/lib/chess-coach";
 import {
+  isSoundEnabled,
   playChessMoveSound,
   playErrorSound,
   playGameEndSound,
+  setSoundEnabled,
 } from "@/lib/chess-sounds";
-import { ArrowLeft, Flag, FlipVertical2, Handshake, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  ClipboardList,
+  Flag,
+  FlipVertical2,
+  Handshake,
+  List,
+  Settings,
+  ShieldCheck,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 
 function formatClock(ms: number) {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -35,8 +49,12 @@ export default function OnlineGameRoomPage() {
   const [orientation, setOrientation] = useState<Color>("w");
   const [orientationInitialized, setOrientationInitialized] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+
   const [confirmResign, setConfirmResign] = useState(false);
   const [showEndModal, setShowEndModal] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [showNotationModal, setShowNotationModal] = useState(false);
 
   const [feedback, setFeedback] = useState<CoachFeedback | null>(null);
   const [pendingBlunder, setPendingBlunder] = useState<{
@@ -48,6 +66,10 @@ export default function OnlineGameRoomPage() {
 
   const [whiteClock, setWhiteClock] = useState(0);
   const [blackClock, setBlackClock] = useState(0);
+
+  useEffect(() => {
+    setSoundOn(isSoundEnabled());
+  }, []);
 
   const fetchGame = useCallback(async () => {
     if (!gameId) return;
@@ -80,13 +102,12 @@ export default function OnlineGameRoomPage() {
     } catch {
       // ignore transient network errors
     }
-  }, [gameId, profile, orientationInitialized]);
+  }, [gameId, profile, orientationInitialized, refreshProfile]);
 
   useEffect(() => {
     fetchGame();
   }, [fetchGame]);
 
-  // Poll every 2.5s while game is active so opponent's move arrives smoothly
   useEffect(() => {
     if (!gameRow || gameRow.status !== "active") return;
     const id = setInterval(() => {
@@ -95,7 +116,6 @@ export default function OnlineGameRoomPage() {
     return () => clearInterval(id);
   }, [gameRow, fetchGame]);
 
-  // Live countdown ticker when real-time clock is active
   useEffect(() => {
     if (
       !gameRow ||
@@ -118,7 +138,7 @@ export default function OnlineGameRoomPage() {
 
   if (!gameRow || !profile) {
     return (
-      <div className="py-16 text-center text-sm text-slate-400">
+      <div className="fixed inset-0 bg-slate-950 flex items-center justify-center text-base text-slate-400">
         Cargando partida online...
       </div>
     );
@@ -160,6 +180,7 @@ export default function OnlineGameRoomPage() {
         const data = await res.json();
         setGameRow(data.game as OnlineGame);
         if (data.game.status === "finished") {
+          setShowEndModal(true);
           refreshProfile();
         }
       }
@@ -239,39 +260,43 @@ export default function OnlineGameRoomPage() {
   const endSummary = (() => {
     if (gameRow.status !== "finished") return null;
     const iWon = gameRow.winner_id === profile.id;
-    if (!gameRow.winner_id || gameRow.result_reason === "draw" || gameRow.result_reason === "draw_agreed") {
+    if (
+      !gameRow.winner_id ||
+      gameRow.result_reason === "draw" ||
+      gameRow.result_reason === "draw_agreed"
+    ) {
       return {
         title: "🤝 ¡Partida empatada!",
         subtitle:
           gameRow.result_reason === "draw_agreed"
             ? `Acordaron tablas con ${opponentName} (+25 XP para cada uno).`
             : "La partida finalizó en tablas (+25 XP).",
-        tone: "border-sky-500/70 bg-sky-950/60",
+        tone: "border-sky-500/70 bg-sky-950/80",
       };
     }
     if (gameRow.result_reason === "resign") {
       return iWon
         ? {
             title: `🏳️ ¡${opponentName} se rindió!`,
-            subtitle: `La partida finalizó porque ${opponentName} abandonó. ¡Ganaste la partida (+40 XP) 🏆!`,
-            tone: "border-emerald-500 bg-emerald-950/80",
+            subtitle: `La partida finalizó porque ${opponentName} abandonó. ¡Ganaste (+40 XP) 🏆!`,
+            tone: "border-emerald-500 bg-emerald-950/85",
           }
         : {
             title: "🏳️ Te rendiste",
-            subtitle: `La partida finalizó por rendición. Ganó ${opponentName}. ¡A por la revancha!`,
-            tone: "border-rose-500/70 bg-rose-950/70",
+            subtitle: `La partida finalizó por rendición. Ganó ${opponentName}.`,
+            tone: "border-rose-500/70 bg-rose-950/80",
           };
     }
     return iWon
       ? {
           title: "🏆 ¡JAQUE MATE! Ganaste",
           subtitle: `Venciste a ${opponentName} por Jaque Mate (+50 XP).`,
-          tone: "border-emerald-500 bg-emerald-950/80",
+          tone: "border-emerald-500 bg-emerald-950/85",
         }
       : {
           title: "♟️ Jaque Mate",
-          subtitle: `${opponentName} ganó la partida por Jaque Mate. ¡Buena partida!`,
-          tone: "border-amber-500/70 bg-amber-950/60",
+          subtitle: `${opponentName} ganó la partida por Jaque Mate.`,
+          tone: "border-amber-500/70 bg-amber-950/80",
         };
   })();
 
@@ -282,238 +307,349 @@ export default function OnlineGameRoomPage() {
   const topTurn = orientation === "w" ? gameRow.turn === "b" : gameRow.turn === "w";
   const bottomTurn = orientation === "w" ? gameRow.turn === "w" : gameRow.turn === "b";
 
+  const englishMoves = (() => {
+    if (!gameRow.pgn) return [];
+    try {
+      const pgnGame = new Chess();
+      pgnGame.loadPgn(gameRow.pgn);
+      return pgnGame.history();
+    } catch {
+      return [];
+    }
+  })();
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-30 flex flex-col bg-slate-950">
+      {/* Minimal Top Bar */}
+      <header className="h-13 px-3 flex items-center justify-between border-b border-slate-900 shrink-0">
         <Link
           href="/online"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl"
+          className="p-2 -ml-1 text-slate-300 hover:text-white rounded-xl"
+          aria-label="Volver al lobby"
         >
-          <ArrowLeft className="w-4 h-4" /> Volver
+          <ArrowLeft className="w-6 h-6" />
         </Link>
-        <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
+
+        <span className="text-sm font-extrabold text-white flex items-center gap-1.5">
           {gameRow.coach_enabled ? (
             <>
-              <ShieldCheck className="w-4 h-4 text-emerald-400" /> Modo Práctica
+              <ShieldCheck className="w-4 h-4 text-emerald-400" /> Práctica Online
             </>
           ) : (
-            "🏆 Modo Torneo"
+            "🏆 Torneo Familiar"
           )}
         </span>
-      </div>
 
-      {/* Top Player Bar */}
-      <div
-        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
-          topTurn && gameRow.status === "active"
-            ? "bg-emerald-950/40 border-emerald-500/60"
-            : "bg-slate-900 border-slate-800"
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl">{topProfile?.avatar_emoji || "♟️"}</span>
-          <span className="text-sm font-bold text-white">
-            {topProfile?.display_name || "Rival"}
-          </span>
-        </div>
-        {gameRow.time_control_minutes > 0 && (
-          <span className="font-mono text-sm font-extrabold text-white bg-slate-950 px-2.5 py-1 rounded-lg">
-            {formatClock(topClock)}
-          </span>
-        )}
-      </div>
+        <button
+          type="button"
+          onClick={() => setShowOptions(true)}
+          className="p-2 -mr-1 text-slate-300 hover:text-white rounded-xl"
+          aria-label="Opciones"
+        >
+          <Settings className="w-6 h-6" />
+        </button>
+      </header>
 
-      {/* Coach Banner */}
-      {gameRow.coach_enabled && (
-        <CoachBanner
-          feedback={feedback}
-          pendingBlunder={
-            pendingBlunder
-              ? {
-                  feedback: pendingBlunder.feedback,
-                  onUndo: () => setPendingBlunder(null),
-                  onConfirmAnyway: () =>
-                    commitOnlineMove(
-                      pendingBlunder.from,
-                      pendingBlunder.to,
-                      pendingBlunder.promotion,
-                      pendingBlunder.feedback
-                    ),
-                }
-              : null
-          }
-        />
-      )}
+      {/* Main Centered Play Area */}
+      <div className="flex-1 flex flex-col justify-center overflow-y-auto py-2 gap-2.5">
+        {/* Top Opponent Strip */}
+        <div className="px-3 max-w-[520px] w-full mx-auto space-y-2">
+          <div
+            className={`flex items-center justify-between px-3 py-2 rounded-2xl border ${
+              topTurn && gameRow.status === "active"
+                ? "bg-emerald-950/40 border-emerald-500/60"
+                : "bg-slate-900/90 border-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl">{topProfile?.avatar_emoji || "♟️"}</span>
+              <span className="text-base font-extrabold text-white">
+                {topProfile?.display_name || "Rival"}
+              </span>
+            </div>
+            {gameRow.time_control_minutes > 0 && (
+              <span className="font-mono text-base font-black text-white bg-slate-950 px-3 py-1 rounded-lg">
+                {formatClock(topClock)}
+              </span>
+            )}
+          </div>
 
-      {/* Incoming Draw Offer Banner */}
-      {gameRow.status === "active" &&
-        gameRow.draw_offer_by &&
-        gameRow.draw_offer_by !== profile.id && (
-          <div className="max-w-[440px] mx-auto rounded-2xl bg-sky-950/90 border-2 border-sky-400 p-4 space-y-3 shadow-lg">
-            <p className="text-base font-extrabold text-sky-100 text-center">
-              🤝 ¡{opponentName} te ofrece Tablas (Empate)!
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleDrawAction("accept")}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
-              >
-                Aceptar empate
-              </button>
+          {/* Incoming Draw Offer */}
+          {gameRow.status === "active" &&
+            gameRow.draw_offer_by &&
+            gameRow.draw_offer_by !== profile.id && (
+              <div className="rounded-2xl bg-sky-950/90 border-2 border-sky-400 p-3.5 space-y-2.5">
+                <p className="text-sm font-extrabold text-sky-100 text-center">
+                  🤝 ¡{opponentName} te ofrece Tablas!
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDrawAction("accept")}
+                    className="flex-1 py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm"
+                  >
+                    Aceptar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDrawAction("decline")}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200 font-bold text-sm"
+                  >
+                    Rechazar
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {gameRow.status === "active" && gameRow.draw_offer_by === profile.id && (
+            <div className="rounded-xl bg-sky-950/50 border border-sky-500/40 px-3 py-2 flex items-center justify-between">
+              <span className="text-xs font-bold text-sky-200">
+                🤝 Oferta de tablas enviada...
+              </span>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDrawAction("decline")}
-                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm"
+                className="text-xs font-extrabold text-slate-300 underline"
               >
-                Seguir jugando
+                Cancelar
               </button>
             </div>
-          </div>
-        )}
+          )}
 
-      {/* Outgoing Draw Offer indicator */}
-      {gameRow.status === "active" && gameRow.draw_offer_by === profile.id && (
-        <div className="max-w-[440px] mx-auto rounded-xl bg-sky-950/50 border border-sky-500/40 px-3.5 py-2 flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-sky-200">
-            🤝 Oferta de tablas enviada a {opponentName}...
-          </span>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => handleDrawAction("decline")}
-            className="text-xs font-extrabold text-slate-300 underline"
-          >
-            Cancelar
-          </button>
-        </div>
-      )}
-
-      {/* Board */}
-      <ChessBoard
-        fen={gameRow.fen}
-        orientation={orientation}
-        interactive={isMyTurn && !pendingBlunder && !submitting}
-        allowedColor={myColor || "w"}
-        lastMove={
-          gameRow.last_move_from && gameRow.last_move_to
-            ? {
-                from: gameRow.last_move_from as Square,
-                to: gameRow.last_move_to as Square,
+          {/* Coach banner only when active & speaking */}
+          {gameRow.coach_enabled && (pendingBlunder || feedback) && (
+            <CoachBanner
+              feedback={feedback}
+              pendingBlunder={
+                pendingBlunder
+                  ? {
+                      feedback: pendingBlunder.feedback,
+                      onUndo: () => setPendingBlunder(null),
+                      onConfirmAnyway: () =>
+                        commitOnlineMove(
+                          pendingBlunder.from,
+                          pendingBlunder.to,
+                          pendingBlunder.promotion,
+                          pendingBlunder.feedback
+                        ),
+                    }
+                  : null
               }
-            : null
-        }
-        dangerSquare={pendingBlunder?.feedback.dangerSquare ?? null}
-        onMove={handleMove}
-      />
+            />
+          )}
+        </div>
 
-      {/* Bottom Player Bar */}
-      <div
-        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
-          bottomTurn && gameRow.status === "active"
-            ? "bg-emerald-950/40 border-emerald-500/60"
-            : "bg-slate-900 border-slate-800"
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl">{bottomProfile?.avatar_emoji || "♟️"}</span>
-          <div>
-            <span className="text-sm font-bold text-white">
-              {bottomProfile?.display_name || "Vos"}
-            </span>
-            {isMyTurn && (
-              <span className="ml-2 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950">
-                TU TURNO
+        {/* Edge-to-Edge ChessBoard */}
+        <ChessBoard
+          fen={gameRow.fen}
+          orientation={orientation}
+          edgeToEdge
+          interactive={isMyTurn && !pendingBlunder && !submitting}
+          allowedColor={myColor || "w"}
+          lastMove={
+            gameRow.last_move_from && gameRow.last_move_to
+              ? {
+                  from: gameRow.last_move_from as Square,
+                  to: gameRow.last_move_to as Square,
+                }
+              : null
+          }
+          dangerSquare={pendingBlunder?.feedback.dangerSquare ?? null}
+          onMove={handleMove}
+        />
+
+        {/* Bottom Player Strip */}
+        <div className="px-3 max-w-[520px] w-full mx-auto">
+          <div
+            className={`flex items-center justify-between px-3 py-2 rounded-2xl border ${
+              bottomTurn && gameRow.status === "active"
+                ? "bg-emerald-950/40 border-emerald-500/60"
+                : "bg-slate-900/90 border-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl">{bottomProfile?.avatar_emoji || "♟️"}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold text-white">
+                  {bottomProfile?.display_name || "Vos"}
+                </span>
+                {isMyTurn && (
+                  <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                    TU TURNO
+                  </span>
+                )}
+              </div>
+            </div>
+            {gameRow.time_control_minutes > 0 && (
+              <span className="font-mono text-base font-black text-white bg-slate-950 px-3 py-1 rounded-lg">
+                {formatClock(bottomClock)}
               </span>
             )}
           </div>
         </div>
-        {gameRow.time_control_minutes > 0 && (
-          <span className="font-mono text-sm font-extrabold text-white bg-slate-950 px-2.5 py-1 rounded-lg">
-            {formatClock(bottomClock)}
-          </span>
-        )}
       </div>
 
-      {/* Controls / Finished Banner */}
-      {gameRow.status === "finished" && endSummary ? (
-        <div className={`rounded-2xl border-2 p-4 text-center space-y-3 ${endSummary.tone}`}>
-          <p className="text-lg font-extrabold text-white">{endSummary.title}</p>
-          <p className="text-sm text-slate-100 leading-relaxed">{endSummary.subtitle}</p>
-          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+      {/* Dedicated 4-Button In-Game Bottom Bar */}
+      <footer className="bg-slate-900/95 border-t border-slate-800 pb-safe shrink-0">
+        {gameRow.status === "finished" ? (
+          <div className="max-w-lg mx-auto grid grid-cols-2 gap-2 p-3">
             <Link
               href={`/revisar/${gameRow.id}`}
-              className="px-5 py-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm"
+              className="py-3 rounded-xl bg-sky-400 text-slate-950 font-extrabold text-sm text-center"
             >
-              🔍 Revisar jugadas y errores
+              🔍 Revisar jugadas
             </Link>
             <Link
               href="/online"
-              className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
+              className="py-3 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm text-center"
             >
               Volver al Lobby
             </Link>
           </div>
-        </div>
-      ) : confirmResign ? (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-rose-950/80 border-2 border-rose-500 p-3.5 text-center space-y-2.5">
-          <p className="text-sm font-extrabold text-rose-100">
-            ¿Seguro que querés rendirte? Le avisaremos a {opponentName}.
-          </p>
-          <div className="flex gap-2">
+        ) : (
+          <div className="max-w-lg mx-auto grid grid-cols-4 h-[70px]">
             <button
               type="button"
-              onClick={() => setConfirmResign(false)}
-              className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-sm font-bold"
+              onClick={() => setShowOptions(true)}
+              className="flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white active:scale-95 transition"
             >
-              Seguir jugando
+              <List className="w-6 h-6" />
+              <span className="text-xs font-bold">Opciones</span>
             </button>
+
+            <button
+              type="button"
+              disabled={submitting || gameRow.draw_offer_by === profile.id}
+              onClick={() => handleDrawAction("offer")}
+              className="flex flex-col items-center justify-center gap-1 text-sky-300 hover:text-sky-200 disabled:opacity-40 active:scale-95 transition"
+            >
+              <Handshake className="w-6 h-6" />
+              <span className="text-xs font-bold">Tablas</span>
+            </button>
+
             <button
               type="button"
               disabled={submitting}
-              onClick={handleResign}
-              className="flex-1 py-2.5 rounded-xl bg-rose-500 text-white text-sm font-extrabold"
+              onClick={() => setConfirmResign(true)}
+              className="flex flex-col items-center justify-center gap-1 text-rose-300 hover:text-rose-200 disabled:opacity-40 active:scale-95 transition"
             >
-              Sí, rendirme
+              <Flag className="w-6 h-6" />
+              <span className="text-xs font-bold">Rendirse</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowNotationModal(true)}
+              className="flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white active:scale-95 transition"
+            >
+              <ClipboardList className="w-6 h-6" />
+              <span className="text-xs font-bold">Planilla</span>
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-3 gap-2 max-w-[440px] mx-auto">
-          <button
-            type="button"
-            onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-            className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200"
-          >
-            <FlipVertical2 className="w-4 h-4" /> Girar
-          </button>
-          <button
-            type="button"
-            disabled={submitting || gameRow.draw_offer_by === profile.id}
-            onClick={() => handleDrawAction("offer")}
-            className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-sky-950/60 border border-sky-500/40 text-sm font-bold text-sky-200 disabled:opacity-50"
-          >
-            <Handshake className="w-4 h-4" /> Tablas
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setConfirmResign(true)}
-            className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-sm font-bold text-rose-300"
-          >
-            <Flag className="w-4 h-4" /> Rendirse
-          </button>
+        )}
+      </footer>
+
+      {/* Options Modal */}
+      {showOptions && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-white">Opciones</h2>
+              <button
+                type="button"
+                onClick={() => setShowOptions(false)}
+                className="p-1.5 text-slate-400 hover:text-white"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setOrientation((o) => (o === "w" ? "b" : "w"));
+                  setShowOptions(false);
+                }}
+                className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-sm font-bold text-slate-200"
+              >
+                <FlipVertical2 className="w-5 h-5 text-sky-400" /> Girar tablero
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundOn(next);
+                  setSoundEnabled(next);
+                }}
+                className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-sm font-bold text-slate-200"
+              >
+                {soundOn ? <Volume2 className="w-5 h-5 text-emerald-400" /> : <VolumeX className="w-5 h-5 text-slate-500" />}
+                Sonido {soundOn ? "ON" : "OFF"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Modal Notification when game finishes live (e.g. opponent just resigned!) */}
+      {/* Resign Confirmation Modal */}
+      {confirmResign && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-rose-950/90 border-2 border-rose-500 p-5 text-center space-y-4">
+            <p className="text-base font-extrabold text-rose-100">
+              ¿Seguro que querés rendirte? Le avisaremos a {opponentName}.
+            </p>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmResign(false)}
+                className="flex-1 py-3 rounded-xl bg-slate-800 text-slate-200 text-sm font-bold"
+              >
+                Seguir jugando
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleResign}
+                className="flex-1 py-3 rounded-xl bg-rose-500 text-white text-sm font-extrabold"
+              >
+                Sí, rendirme
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Notation Sheet Modal */}
+      {showNotationModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowNotationModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-bold flex items-center gap-1.5"
+              >
+                <X className="w-4 h-4" /> Cerrar
+              </button>
+            </div>
+            <NotationSheet englishMoves={englishMoves} />
+          </div>
+        </div>
+      )}
+
+      {/* Modal Notification when game finishes live */}
       {showEndModal && endSummary && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-5">
-          <div className={`w-full max-w-sm rounded-3xl border-2 p-6 text-center space-y-4 shadow-2xl ${endSummary.tone}`}>
+          <div
+            className={`w-full max-w-sm rounded-3xl border-2 p-6 text-center space-y-4 shadow-2xl ${endSummary.tone}`}
+          >
             <p className="text-2xl font-extrabold text-white">{endSummary.title}</p>
-            <p className="text-base text-slate-100 leading-relaxed">{endSummary.subtitle}</p>
+            <p className="text-base text-slate-100 leading-relaxed">
+              {endSummary.subtitle}
+            </p>
             <div className="flex flex-col gap-2.5 pt-1">
               <Link
                 href={`/revisar/${gameRow.id}`}
@@ -532,25 +668,12 @@ export default function OnlineGameRoomPage() {
                 onClick={() => setShowEndModal(false)}
                 className="w-full py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-200 font-bold text-sm"
               >
-                Ver tablero final y planilla
+                Ver tablero final
               </button>
             </div>
           </div>
         </div>
       )}
-      {/* Live Spanish Tournament Notation Sheet */}
-      <NotationSheet
-        englishMoves={(() => {
-          if (!gameRow.pgn) return [];
-          try {
-            const pgnGame = new Chess();
-            pgnGame.loadPgn(gameRow.pgn);
-            return pgnGame.history();
-          } catch {
-            return [];
-          }
-        })()}
-      />
     </div>
   );
 }

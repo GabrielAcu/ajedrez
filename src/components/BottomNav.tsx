@@ -16,6 +16,13 @@ const NAV_ITEMS = [
 export function BottomNav() {
   const pathname = usePathname();
 
+  // Hide global navigation during active games so the dedicated in-game bottom bar takes over with zero distractions
+  const isInGame =
+    pathname === "/jugar" ||
+    (pathname.startsWith("/online/") && pathname !== "/online");
+
+  if (isInGame) return null;
+
   return (
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 pb-safe">
       <div className="max-w-lg mx-auto grid grid-cols-5 h-[72px]">

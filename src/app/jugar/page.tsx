@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess, Color, PieceSymbol, Square } from "chess.js";
 import { ChessBoard } from "@/components/ChessBoard";
@@ -34,16 +35,23 @@ import { useAuth } from "@/context/AuthContext";
 import {
   ArrowLeft,
   Bot,
+  ClipboardList,
+  Flag,
   FlipVertical2,
+  Lightbulb,
+  List,
+  Play,
   RotateCcw,
+  Save,
+  Search,
+  Settings,
   ShieldCheck,
   ShieldOff,
   Users,
-  RefreshCw,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
-import Link from "next/link";
 
 type PlayMode = "bot" | "local2p";
 
@@ -59,27 +67,33 @@ const EMPTY_COUNTS: Record<CoachSeverity, number> = {
 export default function PlayPracticePage() {
   const router = useRouter();
   const { profile, addCloudXp } = useAuth();
-  const [savedGameId, setSavedGameId] = useState<string | null>(null);
-  const [savingGame, setSavingGame] = useState(false);
-  const [showInlineReview, setShowInlineReview] = useState(false);
-  const hasSavedRef = useRef(false);
 
+  // Setup vs Fullscreen In-Game
+  const [gameStarted, setGameStarted] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("principiante");
   const [coachEnabled, setCoachEnabled] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [orientation, setOrientation] = useState<Color>("w");
 
+  // Board state
   const [fen, setFen] = useState(() => new Chess().fen());
   const [historyFens, setHistoryFens] = useState<string[]>([new Chess().fen()]);
   const [historySans, setHistorySans] = useState<string[]>([]);
-
-  useEffect(() => {
-    setSoundOn(isSoundEnabled());
-  }, []);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
+  const [hintSquares, setHintSquares] = useState<{ from: Square; to: Square } | null>(null);
   const [feedback, setFeedback] = useState<CoachFeedback | null>(null);
   const [botThinking, setBotThinking] = useState(false);
+
+  // Modals & sheets
+  const [showOptions, setShowOptions] = useState(false);
+  const [showNotationModal, setShowNotationModal] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [confirmAbort, setConfirmAbort] = useState(false);
+
+  const [savedGameId, setSavedGameId] = useState<string | null>(null);
+  const [savingGame, setSavingGame] = useState(false);
+  const hasSavedRef = useRef(false);
 
   const [pendingBlunder, setPendingBlunder] = useState<{
     from: Square;
@@ -92,43 +106,8 @@ export default function PlayPracticePage() {
   const [moveCounts, setMoveCounts] = useState<Record<CoachSeverity, number>>(EMPTY_COUNTS);
   const botTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const game = new Chess(fen);
-  const isGameOver = game.isGameOver();
-  const turn = game.turn();
-
-  const statusText = (() => {
-    if (game.isCheckmate()) {
-      const winner = turn === "w" ? "Negras" : "Blancas";
-      return `🏆 ¡Jaque Mate! Ganaron las ${winner}`;
-    }
-    if (game.isDraw()) return "🤝 Empate (Tablas)";
-    if (botThinking) return "🤖 El Bot está pensando...";
-    return turn === "w" ? "Turno de Blancas" : "Turno de Negras";
-  })();
-
-  const triggerBotMove = useCallback((currentFen: string, level: BotLevel) => {
-    const checkGame = new Chess(currentFen);
-    if (checkGame.isGameOver()) return;
-    setBotThinking(true);
-    botTimeoutRef.current = setTimeout(() => {
-      const best = getBestBotMove(currentFen, level);
-      if (best) {
-        const next = new Chess(currentFen);
-        const mv = next.move(best);
-        const nextFen = next.fen();
-        playChessMoveSound({
-          captured: Boolean(mv.captured),
-          isCheck: next.isCheck(),
-          isCheckmate: next.isCheckmate(),
-          isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
-        });
-        setFen(nextFen);
-        setHistoryFens((prev) => [...prev, nextFen]);
-        setHistorySans((prev) => [...prev, mv.san]);
-        setLastMove({ from: best.from, to: best.to });
-      }
-      setBotThinking(false);
-    }, 450);
+  useEffect(() => {
+    setSoundOn(isSoundEnabled());
   }, []);
 
   useEffect(() => {
@@ -136,6 +115,27 @@ export default function PlayPracticePage() {
       if (botTimeoutRef.current) clearTimeout(botTimeoutRef.current);
     };
   }, []);
+
+  const game = new Chess(fen);
+  const isGameOver = game.isGameOver();
+  const turn = game.turn();
+
+  const botTitle =
+    botLevel === "principiante"
+      ? "Bot Fácil"
+      : botLevel === "intermedio"
+      ? "Bot Medio"
+      : "Bot Difícil";
+
+  const statusText = (() => {
+    if (game.isCheckmate()) {
+      const winner = turn === "w" ? "Negras" : "Blancas";
+      return `🏆 ¡Jaque Mate! Ganaron las ${winner}`;
+    }
+    if (game.isDraw()) return "🤝 Empate (Tablas)";
+    if (botThinking) return "🤖 Pensando...";
+    return turn === "w" ? "Turno de Blancas" : "Turno de Negras";
+  })();
 
   const reviewedMoves = useMemo(
     () => analyzeVerboseMoves(historySans),
@@ -151,17 +151,12 @@ export default function PlayPracticePage() {
       if (sans.length === 0) return null;
       if (hasSavedRef.current) return savedGameId;
       hasSavedRef.current = true;
+
       const pgnBuilder = new Chess();
       for (const s of sans) pgnBuilder.move(s);
       const pgn = pgnBuilder.pgn();
 
-      const botLabel =
-        botLevel === "principiante"
-          ? "Bot Fácil"
-          : botLevel === "intermedio"
-          ? "Bot Medio"
-          : "Bot Difícil";
-      const opponentName = playMode === "bot" ? botLabel : "2 Jugadores";
+      const opponentName = playMode === "bot" ? botTitle : "2 Jugadores";
       const source = playMode === "bot" ? "bot" : "local";
 
       let finalId = `local-${Date.now()}`;
@@ -205,10 +200,10 @@ export default function PlayPracticePage() {
       setSavedGameId(finalId);
       return finalId;
     },
-    [botLevel, playMode, profile, savedGameId]
+    [botTitle, playMode, profile, savedGameId]
   );
 
-  // Auto-save ONCE whenever a Bot or 2-player game finishes
+  // Auto-save ONCE when finished
   useEffect(() => {
     if (!isGameOver || hasSavedRef.current || historySans.length === 0) return;
     const g = new Chess(fen);
@@ -220,6 +215,32 @@ export default function PlayPracticePage() {
     }
     persistCurrentGame(historySans, result, reason);
   }, [isGameOver, historySans, fen, persistCurrentGame]);
+
+  const triggerBotMove = useCallback((currentFen: string, level: BotLevel) => {
+    const checkGame = new Chess(currentFen);
+    if (checkGame.isGameOver()) return;
+    setBotThinking(true);
+    botTimeoutRef.current = setTimeout(() => {
+      const best = getBestBotMove(currentFen, level);
+      if (best) {
+        const next = new Chess(currentFen);
+        const mv = next.move(best);
+        const nextFen = next.fen();
+        playChessMoveSound({
+          captured: Boolean(mv.captured),
+          isCheck: next.isCheck(),
+          isCheckmate: next.isCheckmate(),
+          isCastle: mv.flags.includes("k") || mv.flags.includes("q"),
+        });
+        setFen(nextFen);
+        setHistoryFens((prev) => [...prev, nextFen]);
+        setHistorySans((prev) => [...prev, mv.san]);
+        setLastMove({ from: best.from, to: best.to });
+        setHintSquares(null);
+      }
+      setBotThinking(false);
+    }, 450);
+  }, []);
 
   const recordMistake = useCallback((fb: CoachFeedback) => {
     if (fb.category === "none") return;
@@ -250,6 +271,7 @@ export default function PlayPracticePage() {
       setHistoryFens((prev) => [...prev, nextFen]);
       setHistorySans((prev) => [...prev, move.san]);
       setLastMove({ from: move.from, to: move.to });
+      setHintSquares(null);
       setPendingBlunder(null);
 
       if (coachEnabled && precomputedFeedback) {
@@ -277,25 +299,13 @@ export default function PlayPracticePage() {
         return;
       }
 
-      if (sim.isDraw()) {
-        return;
-      }
+      if (sim.isDraw()) return;
 
       if (playMode === "bot" && sim.turn() === "b" && !sim.isGameOver()) {
         triggerBotMove(nextFen, botLevel);
       }
     },
-    [
-      fen,
-      historySans,
-      coachEnabled,
-      playMode,
-      botLevel,
-      triggerBotMove,
-      recordMistake,
-      addCloudXp,
-      persistCurrentGame,
-    ]
+    [fen, coachEnabled, playMode, botLevel, triggerBotMove, recordMistake, addCloudXp]
   );
 
   const handlePlayerMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
@@ -316,10 +326,19 @@ export default function PlayPracticePage() {
     commitMove(from, to, promotion, fb);
   };
 
+  const handleHint = () => {
+    if (botThinking || isGameOver || pendingBlunder) return;
+    const best = getBestBotMove(fen, "intermedio");
+    if (best) {
+      setHintSquares({ from: best.from, to: best.to });
+    }
+  };
+
   const handleUndo = () => {
     if (botTimeoutRef.current) clearTimeout(botTimeoutRef.current);
     setBotThinking(false);
     setPendingBlunder(null);
+    setHintSquares(null);
 
     if (historyFens.length <= 1) return;
     const stepsBack = playMode === "bot" && historyFens.length >= 3 && turn === "w" ? 2 : 1;
@@ -331,10 +350,15 @@ export default function PlayPracticePage() {
     setFeedback(null);
   };
 
-  const handleReset = () => {
+  const handleReset = (backToSetup = false) => {
     if (botTimeoutRef.current) clearTimeout(botTimeoutRef.current);
     setBotThinking(false);
     setPendingBlunder(null);
+    setHintSquares(null);
+    setConfirmAbort(false);
+    setShowOptions(false);
+    setShowNotationModal(false);
+    setShowReviewModal(false);
     const initial = new Chess().fen();
     setFen(initial);
     setHistoryFens([initial]);
@@ -345,297 +369,519 @@ export default function PlayPracticePage() {
     setMoveCounts(EMPTY_COUNTS);
     setSavedGameId(null);
     hasSavedRef.current = false;
-    setShowInlineReview(false);
+    if (backToSetup) setGameStarted(false);
   };
 
-  return (
-    <div className="space-y-3.5">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-200 hover:text-white py-2 px-3 rounded-xl bg-slate-900 border border-slate-800"
-        >
-          <ArrowLeft className="w-4 h-4" /> Inicio
-        </Link>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !soundOn;
-              setSoundOn(next);
-              setSoundEnabled(next);
-            }}
-            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200"
-            aria-label={soundOn ? "Silenciar sonidos" : "Activar sonidos"}
+  // ===================== PHASE 1: CLEAN SETUP SCREEN =====================
+  if (!gameStarted) {
+    return (
+      <div className="space-y-5 pt-1">
+        <div className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-200 bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-xl"
           >
-            {soundOn ? <Volume2 className="w-5 h-5 text-emerald-400" /> : <VolumeX className="w-5 h-5 text-slate-500" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCoachEnabled((v) => !v);
-              setPendingBlunder(null);
-            }}
-            className={`inline-flex items-center gap-1.5 text-sm font-extrabold py-2 px-3.5 rounded-xl border transition ${
-              coachEnabled
-                ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300"
-                : "bg-slate-900 border-slate-700 text-slate-400"
-            }`}
-          >
-            {coachEnabled ? (
-              <>
-                <ShieldCheck className="w-4 h-4" /> Coach ON
-              </>
-            ) : (
-              <>
-                <ShieldOff className="w-4 h-4" /> Coach OFF
-              </>
-            )}
-          </button>
+            <ArrowLeft className="w-4 h-4" /> Inicio
+          </Link>
         </div>
-      </div>
 
-      {/* Mode Selector */}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setPlayMode("bot");
-            handleReset();
-          }}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-extrabold border transition ${
-            playMode === "bot"
-              ? "bg-emerald-600 text-white border-emerald-500"
-              : "bg-slate-900 text-slate-300 border-slate-800"
-          }`}
-        >
-          <Bot className="w-4 h-4" /> Contra Bot
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPlayMode("local2p");
-            handleReset();
-          }}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-extrabold border transition ${
-            playMode === "local2p"
-              ? "bg-sky-600 text-white border-sky-500"
-              : "bg-slate-900 text-slate-300 border-slate-800"
-          }`}
-        >
-          <Users className="w-4 h-4" /> 2 en este celu
-        </button>
-      </div>
+        <header className="space-y-1">
+          <h1 className="text-2xl font-extrabold text-white">Nueva Partida</h1>
+          <p className="text-sm text-slate-300">
+            Elegí cómo querés jugar. Durante la partida la pantalla queda limpia y sin distracciones.
+          </p>
+        </header>
 
-      {playMode === "bot" && (
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              { id: "principiante", label: "🌱 Fácil" },
-              { id: "intermedio", label: "⚡ Medio" },
-              { id: "desafio", label: "🔥 Difícil" },
-            ] as { id: BotLevel; label: string }[]
-          ).map((lvl) => (
+        {/* Opponent Mode */}
+        <div className="space-y-2.5">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+            Modo de juego
+          </p>
+          <div className="grid grid-cols-2 gap-2.5">
             <button
-              key={lvl.id}
               type="button"
-              onClick={() => {
-                setBotLevel(lvl.id);
-                handleReset();
-              }}
-              className={`py-2 px-2 rounded-xl text-sm font-bold border transition ${
-                botLevel === lvl.id
-                  ? "bg-slate-800 text-emerald-300 border-emerald-500/70"
-                  : "bg-slate-900/60 text-slate-300 border-slate-800"
+              onClick={() => setPlayMode("bot")}
+              className={`p-4 rounded-2xl border-2 text-left space-y-1.5 transition ${
+                playMode === "bot"
+                  ? "bg-emerald-950/50 border-emerald-500 text-white"
+                  : "bg-slate-900 border-slate-800 text-slate-300"
               }`}
             >
-              {lvl.label}
+              <Bot className="w-7 h-7 text-emerald-400" />
+              <p className="text-base font-extrabold">Contra Bot</p>
+              <p className="text-xs text-slate-400">3 niveles para practicar</p>
             </button>
-          ))}
-        </div>
-      )}
-
-      {/* Status Bar */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800">
-        <span className="text-sm font-extrabold text-white">{statusText}</span>
-        {coachEnabled && (
-          <span className="text-xs font-extrabold text-emerald-400">
-            🛡️ Evitados: {blundersAvoided}
-          </span>
-        )}
-      </div>
-
-      {/* Live Coach Feedback or Blunder Shield */}
-      {coachEnabled && (
-        <CoachBanner
-          feedback={feedback}
-          pendingBlunder={
-            pendingBlunder
-              ? {
-                  feedback: pendingBlunder.feedback,
-                  onUndo: () => {
-                    setPendingBlunder(null);
-                    setBlundersAvoided((c) => c + 1);
-                  },
-                  onConfirmAnyway: () => {
-                    commitMove(
-                      pendingBlunder.from,
-                      pendingBlunder.to,
-                      pendingBlunder.promotion,
-                      pendingBlunder.feedback
-                    );
-                  },
-                }
-              : null
-          }
-        />
-      )}
-
-      {/* Chess Board */}
-      <ChessBoard
-        fen={fen}
-        orientation={orientation}
-        interactive={!botThinking && !isGameOver && !pendingBlunder}
-        allowedColor={playMode === "bot" ? "w" : "both"}
-        lastMove={lastMove}
-        dangerSquare={pendingBlunder?.feedback.dangerSquare ?? feedback?.dangerSquare ?? null}
-        onMove={handlePlayerMove}
-      />
-
-      {/* Action Buttons */}
-      <div className="grid grid-cols-3 gap-2 max-w-[440px] mx-auto">
-        <button
-          type="button"
-          onClick={handleUndo}
-          disabled={historyFens.length <= 1}
-          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 disabled:opacity-40 active:scale-95 transition"
-        >
-          <RotateCcw className="w-4 h-4" /> Atrás
-        </button>
-        <button
-          type="button"
-          onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 active:scale-95 transition"
-        >
-          <FlipVertical2 className="w-4 h-4" /> Girar
-        </button>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-slate-200 active:scale-95 transition"
-        >
-          <RefreshCw className="w-4 h-4" /> Nueva
-        </button>
-      </div>
-
-      {/* Post-game quick summary */}
-      {isGameOver && (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border-2 border-emerald-500/60 p-4 text-center space-y-2.5">
-          <p className="text-lg font-extrabold text-white">{statusText}</p>
-          <p className="text-sm text-slate-200">
-            Partida guardada en tu perfil. Errores evitados:{" "}
-            <strong className="text-emerald-400">{blundersAvoided}</strong> · Pésimos:{" "}
-            <strong className="text-rose-400">{moveCounts.blunder}</strong>
-          </p>
-          <div className="flex gap-2 justify-center pt-1">
-            {savedGameId && (
-              <Link
-                href={`/revisar/${savedGameId}`}
-                className="px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm"
-              >
-                🔍 Revisar errores
-              </Link>
-            )}
             <button
               type="button"
-              onClick={handleReset}
-              className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm"
+              onClick={() => setPlayMode("local2p")}
+              className={`p-4 rounded-2xl border-2 text-left space-y-1.5 transition ${
+                playMode === "local2p"
+                  ? "bg-sky-950/50 border-sky-500 text-white"
+                  : "bg-slate-900 border-slate-800 text-slate-300"
+              }`}
             >
-              Jugar otra
+              <Users className="w-7 h-7 text-sky-400" />
+              <p className="text-base font-extrabold">2 en este celu</p>
+              <p className="text-xs text-slate-400">Turnos en el mismo tablero</p>
             </button>
           </div>
         </div>
-      )}
 
-      {/* Save & Review button even mid-game */}
-      {historySans.length >= 2 && !isGameOver && (
-        <div className="max-w-[440px] mx-auto flex gap-2">
+        {/* Bot Difficulty */}
+        {playMode === "bot" && (
+          <div className="space-y-2.5">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Nivel del Bot
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "principiante", label: "🌱 Fácil", sub: "Para empezar" },
+                  { id: "intermedio", label: "⚡ Medio", sub: "Táctico" },
+                  { id: "desafio", label: "🔥 Difícil", sub: "Desafío" },
+                ] as { id: BotLevel; label: string; sub: string }[]
+              ).map((lvl) => (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => setBotLevel(lvl.id)}
+                  className={`py-3 px-2 rounded-2xl border-2 text-center transition ${
+                    botLevel === lvl.id
+                      ? "bg-slate-800 text-emerald-300 border-emerald-500"
+                      : "bg-slate-900 text-slate-300 border-slate-800"
+                  }`}
+                >
+                  <p className="text-sm font-extrabold">{lvl.label}</p>
+                  <p className="text-xs text-slate-400 mt-0.5">{lvl.sub}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Coach Toggle */}
+        <button
+          type="button"
+          onClick={() => setCoachEnabled((v) => !v)}
+          className={`w-full p-4 rounded-2xl border-2 flex items-center justify-between text-left transition ${
+            coachEnabled
+              ? "bg-emerald-950/40 border-emerald-500/70"
+              : "bg-slate-900 border-slate-800"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            {coachEnabled ? (
+              <ShieldCheck className="w-7 h-7 text-emerald-400 shrink-0" />
+            ) : (
+              <ShieldOff className="w-7 h-7 text-slate-500 shrink-0" />
+            )}
+            <div>
+              <p className="text-base font-extrabold text-white">
+                Coach Anti-Errores {coachEnabled ? "Activado" : "Desactivado"}
+              </p>
+              <p className="text-xs text-slate-300">
+                Te frena antes de colgar una pieza y califica tus jugadas.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-extrabold ${
+              coachEnabled
+                ? "bg-emerald-500 text-slate-950"
+                : "bg-slate-800 text-slate-400"
+            }`}
+          >
+            {coachEnabled ? "ON" : "OFF"}
+          </span>
+        </button>
+
+        {/* Big Start Button */}
+        <button
+          type="button"
+          onClick={() => {
+            handleReset(false);
+            setGameStarted(true);
+          }}
+          className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/50 transition"
+        >
+          <Play className="w-6 h-6 fill-slate-950" /> Empezar partida
+        </button>
+      </div>
+    );
+  }
+
+  // ===================== PHASE 2: DISTRACTION-FREE FULLSCREEN GAME =====================
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col bg-slate-950">
+      {/* Minimal Top Bar (Chess.com style) */}
+      <header className="h-13 px-3 flex items-center justify-between border-b border-slate-900 shrink-0">
+        <button
+          type="button"
+          onClick={() =>
+            historySans.length > 0 && !isGameOver
+              ? setConfirmAbort(true)
+              : setGameStarted(false)
+          }
+          className="p-2 -ml-1 text-slate-300 hover:text-white rounded-xl"
+          aria-label="Volver"
+        >
+          <ArrowLeft className="w-6 h-6" />
+        </button>
+
+        <div className="flex items-center gap-2">
+          <span className="text-lg">♟️</span>
+          <span className="text-base font-extrabold text-white">
+            {playMode === "bot" ? botTitle : "2 Jugadores"}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowOptions(true)}
+          className="p-2 -mr-1 text-slate-300 hover:text-white rounded-xl"
+          aria-label="Configuración"
+        >
+          <Settings className="w-6 h-6" />
+        </button>
+      </header>
+
+      {/* Main Centered Play Area */}
+      <div className="flex-1 flex flex-col justify-center overflow-y-auto py-2 gap-2.5">
+        {/* Opponent / Coach compact strip above board */}
+        <div className="px-3 max-w-[520px] w-full mx-auto space-y-2">
+          {coachEnabled && (pendingBlunder || feedback) ? (
+            <CoachBanner
+              feedback={feedback}
+              pendingBlunder={
+                pendingBlunder
+                  ? {
+                      feedback: pendingBlunder.feedback,
+                      onUndo: () => {
+                        setPendingBlunder(null);
+                        setBlundersAvoided((c) => c + 1);
+                      },
+                      onConfirmAnyway: () => {
+                        commitMove(
+                          pendingBlunder.from,
+                          pendingBlunder.to,
+                          pendingBlunder.promotion,
+                          pendingBlunder.feedback
+                        );
+                      },
+                    }
+                  : null
+              }
+            />
+          ) : (
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-xl">
+                  {playMode === "bot" ? "🤖" : "⬛"}
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-white leading-tight">
+                    {playMode === "bot" ? botTitle : "Negras"}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {botThinking ? "Pensando jugada..." : coachEnabled ? "Coach activo" : "Modo libre"}
+                  </p>
+                </div>
+              </div>
+              {coachEnabled && blundersAvoided > 0 && (
+                <span className="text-xs font-extrabold text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-1 rounded-full">
+                  🛡️ {blundersAvoided}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Full-Width Edge-to-Edge ChessBoard */}
+        <ChessBoard
+          fen={fen}
+          orientation={orientation}
+          edgeToEdge
+          interactive={!botThinking && !isGameOver && !pendingBlunder}
+          allowedColor={playMode === "bot" ? "w" : "both"}
+          lastMove={lastMove}
+          hintSquares={hintSquares}
+          dangerSquare={pendingBlunder?.feedback.dangerSquare ?? feedback?.dangerSquare ?? null}
+          onMove={handlePlayerMove}
+        />
+
+        {/* Compact Player Strip Below Board */}
+        <div className="px-3 max-w-[520px] w-full mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-600/25 border border-emerald-500/40 flex items-center justify-center text-xl">
+              {profile?.avatar_emoji || "♟️"}
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-white leading-tight">
+                {profile?.display_name || "Blancas"}
+              </p>
+              <p className="text-xs text-emerald-400 font-semibold">{statusText}</p>
+            </div>
+          </div>
+
+          {historySans.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowNotationModal(true)}
+              className="text-xs font-bold text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl"
+            >
+              📋 {historySans.length} jug.
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Dedicated 4-Button In-Game Bottom Bar (Chess.com style) */}
+      <footer className="bg-slate-900/95 border-t border-slate-800 pb-safe shrink-0">
+        <div className="max-w-lg mx-auto grid grid-cols-4 h-[70px]">
           <button
             type="button"
-            onClick={() => setShowInlineReview((v) => !v)}
-            className="flex-1 py-2.5 rounded-xl bg-slate-900 border border-sky-500/40 text-sky-300 text-sm font-extrabold"
+            onClick={() => setShowOptions(true)}
+            className="flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white active:scale-95 transition"
           >
-            {showInlineReview ? "Ocultar análisis" : "🔍 Ver jugadas buenas/malas"}
+            <List className="w-6 h-6" />
+            <span className="text-xs font-bold">Opciones</span>
           </button>
+
           <button
             type="button"
-            disabled={savingGame}
-            onClick={async () => {
-              setSavingGame(true);
-              const id = await persistCurrentGame(historySans, "draw", "saved");
-              setSavingGame(false);
-              if (id) router.push(`/revisar/${id}`);
-            }}
-            className="py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-sm font-extrabold"
+            onClick={() => setConfirmAbort(true)}
+            className="flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-rose-300 active:scale-95 transition"
           >
-            {savingGame ? "Guardando..." : "💾 Guardar"}
+            <Flag className="w-6 h-6" />
+            <span className="text-xs font-bold">Abortar</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleHint}
+            disabled={botThinking || isGameOver}
+            className="flex flex-col items-center justify-center gap-1 text-amber-300 hover:text-amber-200 disabled:opacity-40 active:scale-95 transition"
+          >
+            <Lightbulb className="w-6 h-6" />
+            <span className="text-xs font-bold">Pista</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={historyFens.length <= 1}
+            className="flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white disabled:opacity-35 active:scale-95 transition"
+          >
+            <RotateCcw className="w-6 h-6" />
+            <span className="text-xs font-bold">Deshacer</span>
+          </button>
+        </div>
+      </footer>
+
+      {/* Options Bottom Sheet */}
+      {showOptions && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-5 space-y-3">
+            <div className="flex items-center justify-between pb-1">
+              <h2 className="text-lg font-extrabold text-white">Opciones de partida</h2>
+              <button
+                type="button"
+                onClick={() => setShowOptions(false)}
+                className="p-1.5 text-slate-400 hover:text-white"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCoachEnabled((v) => !v)}
+                className={`p-3.5 rounded-2xl border flex items-center gap-2.5 text-sm font-bold ${
+                  coachEnabled
+                    ? "bg-emerald-950/60 border-emerald-500/60 text-emerald-300"
+                    : "bg-slate-950 border-slate-800 text-slate-400"
+                }`}
+              >
+                {coachEnabled ? <ShieldCheck className="w-5 h-5" /> : <ShieldOff className="w-5 h-5" />}
+                Coach {coachEnabled ? "ON" : "OFF"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundOn(next);
+                  setSoundEnabled(next);
+                }}
+                className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-sm font-bold text-slate-200"
+              >
+                {soundOn ? <Volume2 className="w-5 h-5 text-emerald-400" /> : <VolumeX className="w-5 h-5 text-slate-500" />}
+                Sonido {soundOn ? "ON" : "OFF"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOrientation((o) => (o === "w" ? "b" : "w"));
+                  setShowOptions(false);
+                }}
+                className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-sm font-bold text-slate-200"
+              >
+                <FlipVertical2 className="w-5 h-5 text-sky-400" />
+                Girar tablero
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOptions(false);
+                  setShowNotationModal(true);
+                }}
+                className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-sm font-bold text-slate-200"
+              >
+                <ClipboardList className="w-5 h-5 text-amber-400" />
+                Ver Planilla
+              </button>
+            </div>
+
+            {historySans.length >= 2 && (
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOptions(false);
+                    setShowReviewModal(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-sky-500/20 border border-sky-500/50 text-sky-200 text-sm font-extrabold flex items-center justify-center gap-2"
+                >
+                  <Search className="w-4 h-4" /> Revisar jugadas buenas / malas
+                </button>
+                <button
+                  type="button"
+                  disabled={savingGame}
+                  onClick={async () => {
+                    setSavingGame(true);
+                    const id = await persistCurrentGame(historySans, "draw", "saved");
+                    setSavingGame(false);
+                    if (id) router.push(`/revisar/${id}`);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 text-sm font-extrabold flex items-center justify-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingGame ? "Guardando..." : "Guardar partida en mi perfil"}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Interactive Review Panel (clickable Brillante / Excelente / Malo / Pésimo!) */}
-      {(showInlineReview || isGameOver) && reviewedMoves.length > 0 && (
-        <GameReviewPanel
-          moves={reviewedMoves}
-          orientation={orientation}
-          defaultFilterColor={playMode === "bot" ? "w" : "both"}
-        />
+      {/* Abort / New Game Confirmation Modal */}
+      {confirmAbort && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-700 p-5 text-center space-y-4">
+            <h2 className="text-lg font-extrabold text-white">¿Qué querés hacer?</h2>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleReset(false)}
+                className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm"
+              >
+                Reiniciar esta partida
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReset(true)}
+                className="w-full py-3 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-200 font-extrabold text-sm"
+              >
+                Salir y cambiar rival / nivel
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmAbort(false)}
+                className="w-full py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-sm"
+              >
+                Seguir jugando
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Live Spanish Tournament Notation Sheet */}
-      <NotationSheet englishMoves={historySans} />
-
-      {/* Quick clickable summary shortcut when inline review is closed */}
-      {coachEnabled && !showInlineReview && !isGameOver && (
-        <div className="max-w-[440px] mx-auto rounded-2xl bg-slate-900 border border-slate-800 p-3.5">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-              Resumen de tus jugadas (tocá para ver)
-            </p>
+      {/* Notation Sheet Modal */}
+      {showNotationModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowNotationModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-bold flex items-center gap-1.5"
+              >
+                <X className="w-4 h-4" /> Cerrar
+              </button>
+            </div>
+            <NotationSheet englishMoves={historySans} />
           </div>
-          <button
-            type="button"
-            onClick={() => setShowInlineReview(true)}
-            className="w-full grid grid-cols-3 gap-2 text-center"
-          >
-            <div className="rounded-xl bg-cyan-950/60 border border-cyan-500/40 p-2">
-              <p className="text-base font-black text-cyan-300">{moveCounts.brilliant}</p>
-              <p className="text-xs font-bold text-cyan-200">!! Brillante</p>
+        </div>
+      )}
+
+      {/* Full Interactive Review Modal */}
+      {showReviewModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950 overflow-y-auto p-4 pb-10 space-y-4">
+          <div className="max-w-[440px] mx-auto flex items-center justify-between">
+            <h2 className="text-lg font-extrabold text-white">Revisión de jugadas</h2>
+            <button
+              type="button"
+              onClick={() => setShowReviewModal(false)}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-sm font-bold flex items-center gap-1"
+            >
+              <X className="w-4 h-4" /> Volver
+            </button>
+          </div>
+          <GameReviewPanel
+            moves={reviewedMoves}
+            orientation={orientation}
+            defaultFilterColor={playMode === "bot" ? "w" : "both"}
+          />
+        </div>
+      )}
+
+      {/* Game Over Modal */}
+      {isGameOver && !showReviewModal && (
+        <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-emerald-500 p-6 text-center space-y-4 shadow-2xl">
+            <p className="text-xl font-extrabold text-white">{statusText}</p>
+            <p className="text-sm text-slate-200">
+              Partida guardada en tu perfil. Errores evitados:{" "}
+              <strong className="text-emerald-400">{blundersAvoided}</strong> · Pésimos:{" "}
+              <strong className="text-rose-400">{moveCounts.blunder}</strong>
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(true)}
+                className="w-full py-3 rounded-xl bg-sky-400 text-slate-950 font-extrabold text-base"
+              >
+                🔍 Revisar jugadas y errores
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReset(false)}
+                className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-base"
+              >
+                Jugar otra partida
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReset(true)}
+                className="w-full py-2.5 rounded-xl bg-slate-800 text-slate-200 font-bold text-sm"
+              >
+                Cambiar nivel / Salir
+              </button>
             </div>
-            <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 p-2">
-              <p className="text-base font-black text-emerald-300">{moveCounts.excellent}</p>
-              <p className="text-xs font-bold text-emerald-200">! Excelente</p>
-            </div>
-            <div className="rounded-xl bg-teal-950/60 border border-teal-500/40 p-2">
-              <p className="text-base font-black text-teal-300">{moveCounts.good}</p>
-              <p className="text-xs font-bold text-teal-200">✓ Bueno</p>
-            </div>
-            <div className="rounded-xl bg-amber-950/60 border border-amber-500/40 p-2">
-              <p className="text-base font-black text-amber-300">{moveCounts.inaccuracy}</p>
-              <p className="text-xs font-bold text-amber-200">?! Impreciso</p>
-            </div>
-            <div className="rounded-xl bg-orange-950/60 border border-orange-500/40 p-2">
-              <p className="text-base font-black text-orange-300">{moveCounts.mistake}</p>
-              <p className="text-xs font-bold text-orange-200">? Malo</p>
-            </div>
-            <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 p-2">
-              <p className="text-base font-black text-rose-300">{moveCounts.blunder}</p>
-              <p className="text-xs font-bold text-rose-200">?? Pésimo</p>
-            </div>
-          </button>
+          </div>
         </div>
       )}
     </div>
