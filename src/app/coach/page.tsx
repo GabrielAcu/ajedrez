@@ -446,7 +446,7 @@ export default function PersonalCoachPage() {
               </p>
             </div>
             <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4">
-              <p className="text-xs font-bold text-slate-400">Errores graves recientes</p>
+              <p className="text-xs font-bold text-slate-400">Derrotas rápidas</p>
               <p className="text-lg font-extrabold text-rose-400 mt-1">
                 {dna.totalBlunders}
               </p>

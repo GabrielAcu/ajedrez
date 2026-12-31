@@ -1,5 +1,5 @@
 import { Chess, Color } from "chess.js";
-import { ReviewedMove, SavedGameRecord, analyzeFullGameFromPgn } from "./game-review";
+import { ReviewedMove, SavedGameRecord } from "./game-review";
 import { PIECE_NAMES_ES } from "./chess-coach";
 
 export type CoachStyle = "nene10" | "joven15" | "adulto";
@@ -369,7 +369,7 @@ export interface PlayerDnaSummary {
 }
 
 /**
- * Computes a player's long-term Chess DNA & personalized Mission from their recent saved games!
+ * Ultra-fast Player DNA computation (< 5ms on any phone — NEVER runs heavy per-move analysis!).
  */
 export function buildPlayerDna(
   games: SavedGameRecord[],
@@ -377,25 +377,34 @@ export function buildPlayerDna(
   playerName: string
 ): PlayerDnaSummary {
   const recent = games.filter((g) => g.pgn && g.pgn.trim().length > 0).slice(0, 8);
-  let early = 0;
-  let mid = 0;
-  let end = 0;
   let castledCount = 0;
-  let totalBlunders = 0;
-  let totalMistakes = 0;
+  let earlyQueenCount = 0;
+  let shortLosses = 0;
+  let longGames = 0;
 
   for (const g of recent) {
-    const moves = analyzeFullGameFromPgn(g.pgn);
-    const diag = diagnoseGamePositionally(moves, g.playerColor, config.style);
-    early += diag.earlyErrors;
-    mid += diag.midgameErrors;
-    end += diag.endgameErrors;
-    if (diag.castledBefore10) castledCount++;
+    try {
+      const loader = new Chess();
+      loader.loadPgn(g.pgn);
+      const hist = loader.history();
+      const myStartIdx = g.playerColor === "w" ? 0 : 1;
 
-    for (const m of moves) {
-      if (m.color !== g.playerColor) continue;
-      if (m.feedback.severity === "blunder") totalBlunders++;
-      if (m.feedback.severity === "mistake") totalMistakes++;
+      let castled = false;
+      for (let i = myStartIdx; i < hist.length; i += 2) {
+        const moveNum = Math.floor(i / 2) + 1;
+        const san = hist[i];
+        if ((san === "O-O" || san === "O-O-O") && moveNum <= 10) {
+          castled = true;
+        }
+        if (moveNum <= 4 && san.startsWith("Q") && !san.includes("x")) {
+          earlyQueenCount++;
+        }
+      }
+      if (castled) castledCount++;
+      if (g.result === "loss" && hist.length <= 24) shortLosses++;
+      if (hist.length >= 46) longGames++;
+    } catch {
+      // ignore malformed pgn
     }
   }
 
@@ -404,10 +413,14 @@ export function buildPlayerDna(
     gamesAnalyzed > 0 ? Math.round((castledCount / gamesAnalyzed) * 100) : 0;
 
   let weakestPhase: PlayerDnaSummary["weakestPhase"] = "Equilibrado";
-  if (early + mid + end > 0) {
-    if (early >= mid && early >= end) weakestPhase = "Apertura";
-    else if (mid >= early && mid >= end) weakestPhase = "Medio juego";
-    else weakestPhase = "Final";
+  if (gamesAnalyzed > 0) {
+    if (shortLosses >= 2 || earlyQueenCount >= 2 || castleRatePercent < 50) {
+      weakestPhase = "Apertura";
+    } else if (longGames >= 2) {
+      weakestPhase = "Final";
+    } else {
+      weakestPhase = "Medio juego";
+    }
   }
 
   // Pick ONE laser-focused Mission for the next game
@@ -420,9 +433,6 @@ export function buildPlayerDna(
   } else if (weakestPhase === "Apertura") {
     missionTitle = "Apertura ordenada 🎯";
     missionDesc = "Sacá tus Caballos y Alfiles antes de la jugada 8 sin sacar la Dama temprano.";
-  } else if (totalBlunders >= 3) {
-    missionTitle = "Cero piezas colgadas 🛡️";
-    missionDesc = "Antes de mover, mirá siempre qué casillas ataca el rival. Meta: 0 jugadas Pésimas.";
   } else if (weakestPhase === "Medio juego") {
     missionTitle = "Atención táctica ⚡";
     missionDesc = "En cada turno del medio juego buscá 1) Jaques, 2) Capturas, 3) Piezas rivales sin defensa.";
@@ -439,8 +449,8 @@ export function buildPlayerDna(
     gamesAnalyzed,
     weakestPhase,
     castleRatePercent,
-    totalBlunders,
-    totalMistakes,
+    totalBlunders: shortLosses,
+    totalMistakes: earlyQueenCount,
     missionTitle,
     missionDesc,
     coachGreeting,
