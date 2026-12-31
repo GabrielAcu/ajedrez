@@ -38,6 +38,7 @@ import {
   ArrowLeft,
   Bot,
   ClipboardList,
+  Clock,
   Flag,
   FlipVertical2,
   Lightbulb,
@@ -57,6 +58,28 @@ import {
 
 type PlayMode = "bot" | "local2p";
 
+interface TimeControlOption {
+  id: string;
+  label: string;
+  minutes: number;
+  incrementSec: number;
+}
+
+const TIME_CONTROLS: TimeControlOption[] = [
+  { id: "none", label: "∞ Sin reloj", minutes: 0, incrementSec: 0 },
+  { id: "5+3", label: "⚡ 5+3", minutes: 5, incrementSec: 3 },
+  { id: "10+0", label: "⏱️ 10+0", minutes: 10, incrementSec: 0 },
+  { id: "10+5", label: "🏆 10+5", minutes: 10, incrementSec: 5 },
+  { id: "15+10", label: "🏆 15+10", minutes: 15, incrementSec: 10 },
+];
+
+function formatClockMs(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 const EMPTY_COUNTS: Record<CoachSeverity, number> = {
   brilliant: 0,
   excellent: 0,
@@ -74,9 +97,16 @@ export default function PlayPracticePage() {
   const [gameStarted, setGameStarted] = useState(false);
   const [playMode, setPlayMode] = useState<PlayMode>("bot");
   const [botLevel, setBotLevel] = useState<BotLevel>("elo400");
+  const [timeControlId, setTimeControlId] = useState<string>("10+5");
   const [coachEnabled, setCoachEnabled] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [orientation, setOrientation] = useState<Color>("w");
+
+  // Clocks state
+  const activeTc = TIME_CONTROLS.find((t) => t.id === timeControlId) || TIME_CONTROLS[0];
+  const [whiteMs, setWhiteMs] = useState(10 * 60 * 1000);
+  const [blackMs, setBlackMs] = useState(10 * 60 * 1000);
+  const [timeoutWinner, setTimeoutWinner] = useState<Color | null>(null);
 
   // Board state
   const [fen, setFen] = useState(() => new Chess().fen());
@@ -119,13 +149,39 @@ export default function PlayPracticePage() {
   }, []);
 
   const game = new Chess(fen);
-  const isGameOver = game.isGameOver();
+  const isGameOver = game.isGameOver() || timeoutWinner !== null;
   const turn = game.turn();
+
+  // Live tournament clock ticker
+  useEffect(() => {
+    if (!gameStarted || isGameOver || activeTc.minutes === 0) return;
+    const id = setInterval(() => {
+      if (turn === "w") {
+        setWhiteMs((ms) => {
+          const next = Math.max(0, ms - 250);
+          if (next === 0) setTimeoutWinner("b");
+          return next;
+        });
+      } else {
+        setBlackMs((ms) => {
+          const next = Math.max(0, ms - 250);
+          if (next === 0) setTimeoutWinner("w");
+          return next;
+        });
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [gameStarted, isGameOver, activeTc.minutes, turn]);
 
   const activeBot = getBotProfile(botLevel);
   const botTitle = `${activeBot.name} (${activeBot.elo} ELO)`;
 
   const statusText = (() => {
+    if (timeoutWinner) {
+      return timeoutWinner === "w"
+        ? "⏱️ ¡Ganaron Blancas por tiempo!"
+        : "⏱️ ¡Se acabó tu tiempo! Ganaron Negras";
+    }
     if (game.isCheckmate()) {
       const winner = turn === "w" ? "Negras" : "Blancas";
       return `🏆 ¡Jaque Mate! Ganaron las ${winner}`;
@@ -208,12 +264,15 @@ export default function PlayPracticePage() {
     const g = new Chess(fen);
     let result: "win" | "loss" | "draw" = "draw";
     let reason = "draw";
-    if (g.isCheckmate()) {
+    if (timeoutWinner) {
+      reason = "timeout";
+      result = timeoutWinner === "w" ? "win" : "loss";
+    } else if (g.isCheckmate()) {
       reason = "checkmate";
       result = g.turn() === "b" ? "win" : "loss";
     }
     persistCurrentGame(historySans, result, reason);
-  }, [isGameOver, historySans, fen, persistCurrentGame]);
+  }, [isGameOver, timeoutWinner, historySans, fen, persistCurrentGame]);
 
   const triggerBotMove = useCallback((currentFen: string, level: BotLevel) => {
     const checkGame = new Chess(currentFen);
@@ -236,6 +295,10 @@ export default function PlayPracticePage() {
       setHistorySans((prev) => [...prev, mv.san]);
       setLastMove({ from: mv.from, to: mv.to });
       setHintSquares(null);
+      if (activeTc.incrementSec > 0) {
+        if (mv.color === "w") setWhiteMs((m) => m + activeTc.incrementSec * 1000);
+        else setBlackMs((m) => m + activeTc.incrementSec * 1000);
+      }
     };
 
     // Real Stockfish engine for 1100, 1450 and 1800 ELO Bots!
@@ -305,6 +368,10 @@ export default function PlayPracticePage() {
       setLastMove({ from: move.from, to: move.to });
       setHintSquares(null);
       setPendingBlunder(null);
+      if (activeTc.incrementSec > 0) {
+        if (move.color === "w") setWhiteMs((m) => m + activeTc.incrementSec * 1000);
+        else setBlackMs((m) => m + activeTc.incrementSec * 1000);
+      }
 
       if (coachEnabled && precomputedFeedback) {
         setFeedback(precomputedFeedback);
@@ -401,6 +468,10 @@ export default function PlayPracticePage() {
     setMoveCounts(EMPTY_COUNTS);
     setSavedGameId(null);
     hasSavedRef.current = false;
+    setTimeoutWinner(null);
+    const initMs = activeTc.minutes * 60 * 1000;
+    setWhiteMs(initMs);
+    setBlackMs(initMs);
     if (backToSetup) setGameStarted(false);
   };
 
@@ -510,6 +581,29 @@ export default function PlayPracticePage() {
             </div>
           </div>
         )}
+
+        {/* Tournament Time Control Selector */}
+        <div className="space-y-2">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <Clock className="w-4 h-4 text-sky-400" /> Reloj de torneo (min + seg por jugada)
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {TIME_CONTROLS.map((tc) => (
+              <button
+                key={tc.id}
+                type="button"
+                onClick={() => setTimeControlId(tc.id)}
+                className={`py-2.5 px-2 rounded-xl border-2 text-xs font-extrabold transition ${
+                  timeControlId === tc.id
+                    ? "bg-sky-600/25 border-sky-400 text-white"
+                    : "bg-slate-900 border-slate-800 text-slate-300"
+                }`}
+              >
+                {tc.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Coach Toggle */}
         <button
@@ -639,11 +733,24 @@ export default function PlayPracticePage() {
                   </p>
                 </div>
               </div>
-              {coachEnabled && blundersAvoided > 0 && (
-                <span className="text-xs font-extrabold text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-1 rounded-full">
-                  🛡️ {blundersAvoided}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {activeTc.minutes > 0 && (
+                  <span
+                    className={`font-mono text-base font-black px-3 py-1 rounded-lg border ${
+                      (orientation === "w" ? blackMs : whiteMs) < 60000
+                        ? "bg-rose-950 border-rose-500 text-rose-300 animate-pulse"
+                        : "bg-slate-900 border-slate-700 text-white"
+                    }`}
+                  >
+                    {formatClockMs(orientation === "w" ? blackMs : whiteMs)}
+                  </span>
+                )}
+                {coachEnabled && blundersAvoided > 0 && (
+                  <span className="text-xs font-extrabold text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-1 rounded-full">
+                    🛡️ {blundersAvoided}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -675,15 +782,30 @@ export default function PlayPracticePage() {
             </div>
           </div>
 
-          {historySans.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowNotationModal(true)}
-              className="text-xs font-bold text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl"
-            >
-              📋 {historySans.length} jug.
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {activeTc.minutes > 0 && (
+              <span
+                className={`font-mono text-base font-black px-3 py-1 rounded-lg border ${
+                  (orientation === "w" ? whiteMs : blackMs) < 60000
+                    ? "bg-rose-950 border-rose-500 text-rose-300 animate-pulse"
+                    : turn === orientation
+                    ? "bg-emerald-950 border-emerald-500 text-emerald-300"
+                    : "bg-slate-900 border-slate-700 text-white"
+                }`}
+              >
+                {formatClockMs(orientation === "w" ? whiteMs : blackMs)}
+              </span>
+            )}
+            {historySans.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowNotationModal(true)}
+                className="text-xs font-bold text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl"
+              >
+                📋 {historySans.length}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

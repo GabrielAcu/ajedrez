@@ -225,45 +225,91 @@ export default function LearnPage() {
         }}
       />
 
-      {/* Special Modules: Italian Opening + Notation Trainer */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link
-          href="/italiana"
-          className="rounded-2xl bg-gradient-to-br from-rose-950/70 to-slate-900 border border-rose-500/40 p-4 active:scale-[0.98] transition"
-        >
-          <span className="text-2xl">🇮🇹</span>
-          <h3 className="font-extrabold text-base text-white mt-2">Italiana y Celadas</h3>
-          <p className="text-sm text-slate-300 mt-0.5 leading-snug">
-            Fegatello, Légal, Evans y defensas
-          </p>
-        </Link>
-        <Link
-          href="/notacion"
-          className="rounded-2xl bg-gradient-to-br from-sky-950/70 to-slate-900 border border-sky-500/40 p-4 active:scale-[0.98] transition"
-        >
-          <span className="text-2xl">✍️</span>
-          <h3 className="font-extrabold text-base text-white mt-2">Notación y Tarjeta</h3>
-          <p className="text-sm text-slate-300 mt-0.5 leading-snug">
-            Practicá escribir en planilla
-          </p>
-        </Link>
-        <Link
-          href="/peon-dama"
-          className="col-span-2 rounded-2xl bg-gradient-to-br from-amber-950/60 to-slate-900 border border-amber-500/40 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-3">
-            <span className="text-2xl">👑</span>
-            <div>
-              <h3 className="font-extrabold text-base text-white">
-                Peón de Dama (1. d4) y Celadas
-              </h3>
-              <p className="text-sm text-slate-300 mt-0.5 leading-snug">
-                Apertura cerrada: Gambito de Dama, Londres y Trampa del Elefante
-              </p>
+      {/* Complete Academy Modules (Unified inside Guide!) */}
+      <div className="space-y-3">
+        <h2 className="text-lg font-extrabold text-white">Academia Completa (En Español)</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            href="/medio-juego"
+            className="col-span-2 rounded-2xl bg-gradient-to-br from-indigo-950/80 to-slate-900 border-2 border-indigo-500/50 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-3xl">🧠</span>
+              <div>
+                <span className="text-[11px] font-extrabold uppercase text-indigo-300">
+                  Clave para 900+ ELO
+                </span>
+                <h3 className="font-extrabold text-base text-white">
+                  Medio Juego: ¿Y ahora qué hago?
+                </h3>
+                <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+                  Planes después de la apertura, columnas abiertas y simplificación
+                </p>
+              </div>
             </div>
-          </div>
-          <ChevronRight className="w-5 h-5 text-amber-300 shrink-0" />
-        </Link>
+            <ChevronRight className="w-6 h-6 text-indigo-300 shrink-0" />
+          </Link>
+
+          <Link
+            href="/italiana"
+            className="rounded-2xl bg-gradient-to-br from-rose-950/70 to-slate-900 border border-rose-500/40 p-4 active:scale-[0.98] transition"
+          >
+            <span className="text-2xl">🇮🇹</span>
+            <h3 className="font-extrabold text-base text-white mt-2">Italiana y Celadas</h3>
+            <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+              Fegatello, Légal, Evans
+            </p>
+          </Link>
+
+          <Link
+            href="/peon-dama"
+            className="rounded-2xl bg-gradient-to-br from-amber-950/60 to-slate-900 border border-amber-500/40 p-4 active:scale-[0.98] transition"
+          >
+            <span className="text-2xl">👑</span>
+            <h3 className="font-extrabold text-base text-white mt-2">Peón de Dama</h3>
+            <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+              Gambito, Londres y celadas
+            </p>
+          </Link>
+
+          <Link
+            href="/defensas"
+            className="rounded-2xl bg-gradient-to-br from-sky-950/70 to-slate-900 border border-sky-500/40 p-4 active:scale-[0.98] transition"
+          >
+            <span className="text-2xl">🛡️</span>
+            <h3 className="font-extrabold text-base text-white mt-2">Defensas Negras</h3>
+            <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+              Caro-Kann, Gambito y Anti-Pastor
+            </p>
+          </Link>
+
+          <Link
+            href="/finales"
+            className="rounded-2xl bg-gradient-to-br from-emerald-950/70 to-slate-900 border border-emerald-500/40 p-4 active:scale-[0.98] transition"
+          >
+            <span className="text-2xl">🏁</span>
+            <h3 className="font-extrabold text-base text-white mt-2">Finales Jugables</h3>
+            <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+              Practicá mates vs Bot
+            </p>
+          </Link>
+
+          <Link
+            href="/notacion"
+            className="col-span-2 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-900 border border-slate-700 p-4 active:scale-[0.98] transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">✍️</span>
+              <div>
+                <h3 className="font-extrabold text-base text-white">Notación y Tarjeta de Torneo</h3>
+                <p className="text-sm text-slate-300 mt-0.5 leading-snug">
+                  Practicá anotar tus jugadas y las del rival
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+          </Link>
+        </div>
       </div>
 
       {/* Course Progress Bar */}

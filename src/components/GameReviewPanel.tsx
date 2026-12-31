@@ -142,6 +142,20 @@ export function GameReviewPanel({
     [moves, colorScope]
   );
 
+  // Accuracy % score (Chess.com style: weighted by move quality)
+  const accuracyPercent = useMemo(() => {
+    const total = scopedMoves.length;
+    if (total === 0) return 100;
+    const score =
+      counts.brilliant * 100 +
+      counts.excellent * 98 +
+      counts.good * 88 +
+      counts.inaccuracy * 65 +
+      counts.mistake * 35 +
+      counts.blunder * 5;
+    return Math.min(100, Math.max(0, Math.round(score / total)));
+  }, [counts, scopedMoves.length]);
+
   const visibleList = useMemo(
     () =>
       severityFilter
@@ -467,9 +481,14 @@ export function GameReviewPanel({
       {/* 6 Clickable Summary Cards */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400" /> Filtrar jugadas
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" /> Precisión:
+            </p>
+            <span className="text-sm font-black px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-300">
+              {accuracyPercent}%
+            </span>
+          </div>
           <div className="flex gap-1 bg-slate-950 p-1 rounded-xl">
             {(
               [
